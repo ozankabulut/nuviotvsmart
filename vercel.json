@@ -1,7 +1,12 @@
 {
-  "buildCommand": "npm run package:vidaa",
+  "buildCommand": "node scripts/import-official-trakt-config.mjs --if-missing && node scripts/import-official-mdblist-config.mjs --if-missing && npm run package:vidaa",
   "outputDirectory": "dist/vidaa",
+  "rewrites": [{ "source": "/plus.html", "destination": "/vidaa.html" }],
   "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }]
+    },
     {
       "source": "/",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
@@ -12,6 +17,10 @@
     },
     {
       "source": "/vidaa.html",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
+      "source": "/plus.html",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {
