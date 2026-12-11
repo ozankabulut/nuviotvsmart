@@ -62,7 +62,7 @@ async function setup() {
         setup(b) {
           b.onLoad({ filter: /detailEpisodeShuffle\.js$/ }, () => ({
             contents:
-              "export const detailShuffleSettings = () => ({}); export const selectDetailShuffle = () => null; export const detailShuffleResume = () => null;",
+              "export const detailShuffleSettings = () => ({}); export const canShuffleDetailEpisodes = () => false; export const selectDetailShuffle = () => null; export const detailShuffleResume = () => null;",
             loader: "js"
           }));
           b.onLoad(
@@ -71,7 +71,14 @@ async function setup() {
             },
             ({ path }) => {
               const contents = path.endsWith("config.js")
-                ? 'export const TMDB_API_KEY = "fixture-key";'
+                ? `export const TMDB_API_KEY = "fixture-key";
+export const TRAILER_API_URL = "";
+export const AVATAR_PUBLIC_BASE_URL = "";
+export const DEVICE_LOGIN_WEB_BASE_URL = "";
+export const SUPABASE_ANON_KEY = "";
+export const SUPABASE_FALLBACK_URL = "";
+export const SUPABASE_URL = "";
+export const TV_LOGIN_WEB_BASE_URL = "";`
                 : path.endsWith("tmdbSettingsStore.js")
                   ? "export const { TmdbSettingsStore, normalizeTmdbLanguageCode } = fixtures;"
                   : path.endsWith("pluginServiceClient.js")
@@ -280,7 +287,13 @@ test("season failures are isolated and concurrency is limited to four like Andro
     peak = Math.max(peak, active);
     await Promise.resolve();
     active--;
-    if (url.pathname.endsWith("/2")) throw Error("offline");
+    if (url.pathname.endsWith("/2")) {
+      return {
+        get episodes() {
+          throw Error("offline");
+        }
+      };
+    }
     return { episodes: [{ episode_number: 1, name: url.pathname.split("/").at(-1) }] };
   };
   const episodes = await TmdbMetadataService.fetchEpisodeEnrichment({
@@ -395,6 +408,57 @@ test("special episodes and per-field opt-outs preserve addon data", async () => 
   assert.equal(disabled.videos, meta.videos);
 });
 
+test("season posters load with episodes off without applying episode fields", async () => {
+  const api = await setup();
+  const meta = {
+    id: "7",
+    type: "series",
+    name: "Addon",
+    videos: [{ season: 1, episode: 1, title: "Addon title" }]
+  };
+  Object.assign(api.fixtures.settings, { useEpisodes: false, useSeasonPosters: true });
+  api.fixtures.respond = async (url) =>
+    url.pathname.endsWith("/season/1")
+      ? { poster_path: "/season1.jpg", episodes: [{ episode_number: 1, name: "TMDB title" }] }
+      : tvData();
+
+  const result = await api
+    .createMetaDetailsScreenMethods06()
+    .enrichMeta.call({ params: { itemId: "7", itemType: "series" } }, meta);
+
+  assert.equal(result.videos[0].title, "Addon title");
+  assert.equal(
+    api.TmdbMetadataService.seasonPoster("7", 1),
+    "https://image.tmdb.org/t/p/w500/season1.jpg"
+  );
+});
+
+test("season posters are fetched and cached while Episodes is off, like Android TV", async () => {
+  const api = await setup();
+  const { TmdbMetadataService, fixtures, calls } = api;
+  fixtures.settings.useEpisodes = false;
+  fixtures.settings.useSeasonPosters = true;
+  fixtures.respond = async () => ({
+    poster_path: "/season1.jpg",
+    episodes: [{ episode_number: 1, name: "Pilot", overview: "Plot" }]
+  });
+  const episodes = await TmdbMetadataService.fetchEpisodeEnrichment({
+    tmdbId: "1000",
+    seasonNumbers: [1]
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(episodes.size, 0);
+  assert.equal(
+    TmdbMetadataService.seasonPoster("1000", 1),
+    "https://image.tmdb.org/t/p/w500/season1.jpg"
+  );
+
+  fixtures.settings.useSeasonPosters = false;
+  await TmdbMetadataService.fetchEpisodeEnrichment({ tmdbId: "1001", seasonNumbers: [1] });
+  assert.equal(calls.length, 1);
+  assert.equal(TmdbMetadataService.seasonPoster("1001", 1), "");
+});
+
 async function loadScreen(
   api,
   enrichment,
@@ -444,12 +508,16 @@ async function loadScreen(
     buildEpisodeState(...args) {
       this.episodeState = args;
     },
+    getLatestSeriesProgress(progress) {
+      return progress;
+    },
     computeNextEpisodeToWatch() {},
     resolveInitialSelectedSeason() {},
     refreshLibraryMembership() {},
     maybeAutoOpenContinueWatchingStream() {},
     maybePlayOnLoad() {},
     refreshTrailerSource() {},
+    refreshRatingSource() {},
     loadTraktComments() {},
     fetchMoreLikeThis: async () => [],
     loadMdbListRatings() {},

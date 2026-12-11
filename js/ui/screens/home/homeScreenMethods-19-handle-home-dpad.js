@@ -1,8 +1,32 @@
 import * as internals from "./homeScreenContext.js";
 
+// A hover transition caused by a real pointer move is dispatched in the same
+// turn as its mousemove, so this only has to cover that pair.
+const HOME_POINTER_HOVER_GRACE_MS = 250;
+
 export function createHomeScreenMethods19() {
-  const { Platform, getLegacySidebarSelectedNode, getModernSidebarSelectedNode, getDirectionFromKeyCode, MODERN_HOME_CONSTANTS, Router } =
-    internals;
+  const HOME_BOUNDED_HYDRATION_PACE_QUIET_MS = 230;
+  const {
+    Platform,
+    getLegacySidebarSelectedNode,
+    getModernSidebarSelectedNode,
+    getDirectionFromKeyCode,
+    MODERN_HOME_CONSTANTS,
+    Router,
+    CW_HOLD_DELAY_MS
+  } = internals;
+
+  // Hold time must come from input event timestamps (performance clock), not from when a busy main
+  // thread got to the event; fall back to Date.now() for both ends if either stamp is missing.
+  const eventTime = (event) => {
+    const t = Number(event?.timeStamp);
+    return Number.isFinite(t) && t > 0 ? t : 0;
+  };
+  const pointerHeldMs = (screen, event) => {
+    const down = screen.pointerHoldDownStamp;
+    const up = eventTime(event);
+    return down && up ? up - down : Date.now() - screen.pointerHoldStartedAt;
+  };
 
   return {
     handleHomeDpad(event) {
@@ -38,13 +62,8 @@ export function createHomeScreenMethods19() {
         event.preventDefault?.();
         return true;
       }
-      if (this.isMainNode(current)) {
-        const needsViewportSync = isVidaa
-          ? !this.shouldSuspendModernViewportFocusSync() && !this.isNodeWithinMainViewport(current)
-          : !this.isNodeWithinMainViewport(current) && !this.shouldSuspendModernViewportFocusSync();
-        if (needsViewportSync) {
-          current = this.syncMainFocusToViewport({ suppressFlows: true }) || current;
-        }
+      if (this.isMainNode(current) && !this.shouldSuspendModernViewportFocusSync() && !this.isNodeWithinMainViewport(current)) {
+        current = this.syncMainFocusToViewport({ suppressFlows: true }) || current;
       }
       const isSidebar = this.isSidebarNode(current);
 
@@ -178,6 +197,12 @@ export function createHomeScreenMethods19() {
       }
       if (!this.boundHomeClickHandler) {
         this.boundHomeClickHandler = (event) => {
+          if (this.pointerHoldSwallowClick) {
+            this.pointerHoldSwallowClick = false;
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            return;
+          }
           const target = event?.target?.closest?.(".home-main .focusable");
           if (!target || !this.container?.contains(target)) {
             return;
@@ -198,14 +223,59 @@ export function createHomeScreenMethods19() {
         };
       }
       if (!this.boundHomeMouseDownHandler) {
-        this.boundHomeMouseDownHandler = () => {
+        this.boundHomeMouseDownHandler = (event) => {
           this.markUserInteractionSinceHomePaint();
+          // Magic Remote pointer sends no key events, so mirror the Enter hold here.
+          this.pointerHoldSwallowClick = false;
+          this.pointerHoldStartedAt = 0;
+          this.pointerHoldDownStamp = 0;
+          const card = event?.button === 0 ? event.target?.closest?.(".home-main .focusable") : null;
+          if (card && this.container?.contains(card) && this.startPendingContinueWatchingHold(card, true)) {
+            this.pointerHoldStartedAt = Date.now();
+            this.pointerHoldDownStamp = eventTime(event);
+          }
+        };
+      }
+      if (!this.boundHomeMouseUpHandler) {
+        this.boundHomeMouseUpHandler = (event) => {
+          if (!this.pointerHoldStartedAt) {
+            return;
+          }
+          this.pointerHoldSwallowClick = pointerHeldMs(this, event) >= CW_HOLD_DELAY_MS;
+          this.pointerHoldStartedAt = 0;
+          if (!this.pointerHoldSwallowClick) {
+            this.cancelPendingContinueWatchingHold();
+          }
+        };
+      }
+      if (!this.boundHomeMouseOutHandler) {
+        this.boundHomeMouseOutHandler = (event) => {
+          const card = event?.target?.closest?.(".home-main .focusable");
+          if (!this.pointerHoldStartedAt || !card || card.contains(event.relatedTarget)) {
+            return;
+          }
+          if (pointerHeldMs(this, event) < CW_HOLD_DELAY_MS) {
+            this.pointerHoldStartedAt = 0;
+            this.cancelPendingContinueWatchingHold();
+          }
+        };
+      }
+      if (!this.boundHomeMouseMoveHandler) {
+        this.boundHomeMouseMoveHandler = () => {
+          this.lastHomePointerMoveAt = Date.now();
         };
       }
       if (!this.boundHomeMouseOverHandler) {
         this.boundHomeMouseOverHandler = (event) => {
           const target = event?.target?.closest?.(".home-main .home-content-card.focusable");
           if (!target || !this.container?.contains(target) || target.classList.contains("focused")) {
+            return;
+          }
+          // Row scrolling and card expansion shift content under a resting Magic
+          // Remote pointer and fire mouseover with no pointer movement. Taking
+          // focus there would shift the row again and feed the loop, so a hover
+          // only counts when the pointer actually moved.
+          if (Date.now() - Number(this.lastHomePointerMoveAt || 0) > HOME_POINTER_HOVER_GRACE_MS) {
             return;
           }
           // Match Android TV: while the expanded sidebar owns navigation, pointer
@@ -217,6 +287,7 @@ export function createHomeScreenMethods19() {
           this.setFocusedNode(target, { suppressDelegatedFocus: true });
           if (this.isMainNode(target)) {
             this.lastMainFocus = target;
+            this.revealPointerHoveredRow(target);
           }
           this.syncFocusedCollectionCardState();
           this.scheduleModernHeroUpdate(target);
@@ -251,15 +322,37 @@ export function createHomeScreenMethods19() {
         this.boundHomeEventContainer.removeEventListener("focusin", this.boundHomeFocusInHandler);
         this.boundHomeEventContainer.removeEventListener("click", this.boundHomeClickHandler);
         this.boundHomeEventContainer.removeEventListener("mousedown", this.boundHomeMouseDownHandler);
+        this.boundHomeEventContainer.removeEventListener("mouseup", this.boundHomeMouseUpHandler);
+        this.boundHomeEventContainer.removeEventListener("mouseout", this.boundHomeMouseOutHandler);
+        this.boundHomeEventContainer.removeEventListener("mousemove", this.boundHomeMouseMoveHandler);
+        this.boundHomeEventContainer.removeEventListener("pointermove", this.boundHomeMouseMoveHandler);
         this.boundHomeEventContainer.removeEventListener("mouseover", this.boundHomeMouseOverHandler);
         this.boundHomeEventContainer.removeEventListener("wheel", this.boundHomeWheelHandler);
       }
       this.container.addEventListener("focusin", this.boundHomeFocusInHandler);
       this.container.addEventListener("click", this.boundHomeClickHandler);
       this.container.addEventListener("mousedown", this.boundHomeMouseDownHandler);
+      this.container.addEventListener("mouseup", this.boundHomeMouseUpHandler);
+      this.container.addEventListener("mouseout", this.boundHomeMouseOutHandler);
+      this.container.addEventListener("mousemove", this.boundHomeMouseMoveHandler, { passive: true });
+      this.container.addEventListener("pointermove", this.boundHomeMouseMoveHandler, { passive: true });
       this.container.addEventListener("mouseover", this.boundHomeMouseOverHandler);
       this.container.addEventListener("wheel", this.boundHomeWheelHandler, { passive: false });
       this.boundHomeEventContainer = this.container;
+    },
+    revealPointerHoveredRow(target) {
+      const viewport = this.getHomeViewport();
+      const anchor = viewport ? this.getMainFocusAnchor(target) : null;
+      if (!anchor) {
+        return;
+      }
+      // Android brings the focused row into view whatever moved the focus.
+      // Reveal only the clipped part of the row, never re-center it.
+      const overflow = anchor.getBoundingClientRect().bottom - (viewport.getBoundingClientRect().bottom - 24);
+      if (overflow <= 0) {
+        return;
+      }
+      this.animateScroll(viewport, "y", Number(viewport.scrollTop || 0) + overflow, this.getScrollDuration(150));
     },
     bindHomeViewportEvents() {
       const viewport = this.getHomeViewport();
@@ -286,12 +379,31 @@ export function createHomeScreenMethods19() {
             if (track?.matches?.(".home-track, .home-grid-track") && this.shouldUseBoundedHomeImageHydration()) {
               const anchor = track.querySelector(".focusable.focused") || track.querySelector(".focusable");
               if (anchor) {
+                const deferTrackHydration = Boolean(
+                  this.layoutMode === "modern" && (this.isScrollAnimationActive?.(track, "x") || this.isModernHydrationScrollActive?.())
+                );
                 this.scheduleHomeLazyImageHydration(anchor, {
                   viewportChanged: true,
+                  deferUntilVerticalSettle: deferTrackHydration,
                   focusedRowOnly: this.isLegacyTvRuntime()
                 });
               }
             }
+            return;
+          }
+          const lastInputAt = Number(this.lastHomeInputAt || 0);
+          const withinPaceWindow = Boolean(
+            this.shouldUseBoundedHomeImageHydration?.() &&
+            lastInputAt > 0 &&
+            Date.now() - lastInputAt < HOME_BOUNDED_HYDRATION_PACE_QUIET_MS
+          );
+          if (withinPaceWindow || Boolean(this.isModernHydrationScrollActive?.())) {
+            // Skip per-frame rAF & timer resets mid-spring during active input;
+            // schedule once per quiet cycle so post-settle rows still hydrate.
+            if (withinPaceWindow && this.homeViewportSettleHydrationTimer) {
+              return;
+            }
+            this.scheduleHomeViewportSettleHydration();
             return;
           }
           if (this.homeViewportScrollFrame) {
@@ -299,9 +411,16 @@ export function createHomeScreenMethods19() {
           }
           this.homeViewportScrollFrame = requestAnimationFrame(() => {
             this.homeViewportScrollFrame = 0;
-            if (this.shouldSuspendModernViewportFocusSync()) {
+            const frameLastInputAt = Number(this.lastHomeInputAt || 0);
+            const frameWithinPaceWindow = Boolean(
+              this.shouldUseBoundedHomeImageHydration?.() &&
+              frameLastInputAt > 0 &&
+              Date.now() - frameLastInputAt < HOME_BOUNDED_HYDRATION_PACE_QUIET_MS
+            );
+            if (this.shouldSuspendModernViewportFocusSync() || frameWithinPaceWindow) {
               // The camera tween's last scroll event lands while it is still
-              // active; without a retry the rows it revealed never hydrate.
+              // active (or inside the frame-pace window); without a retry the
+              // rows it revealed never hydrate.
               this.scheduleHomeViewportSettleHydration();
               return;
             }
@@ -326,17 +445,28 @@ export function createHomeScreenMethods19() {
       if (this.homeViewportSettleHydrationTimer) {
         clearTimeout(this.homeViewportSettleHydrationTimer);
       }
+      const lastInputAt = Number(this.lastHomeInputAt || 0);
+      const paceQuietRemainingMs =
+        this.shouldUseBoundedHomeImageHydration?.() && lastInputAt > 0
+          ? Math.max(0, HOME_BOUNDED_HYDRATION_PACE_QUIET_MS - (Date.now() - lastInputAt))
+          : 0;
+      const delayMs = Math.max(MODERN_HOME_CONSTANTS.verticalScrollSettlePollMs, paceQuietRemainingMs);
       this.homeViewportSettleHydrationTimer = setTimeout(() => {
         this.homeViewportSettleHydrationTimer = null;
         if (!this.container || Router.getCurrent() !== "home") {
           return;
         }
-        if (this.shouldSuspendModernViewportFocusSync()) {
+        const retryLastInputAt = Number(this.lastHomeInputAt || 0);
+        const retryPaceRemainingMs =
+          this.shouldUseBoundedHomeImageHydration?.() && retryLastInputAt > 0
+            ? HOME_BOUNDED_HYDRATION_PACE_QUIET_MS - (Date.now() - retryLastInputAt)
+            : 0;
+        if (this.shouldSuspendModernViewportFocusSync() || retryPaceRemainingMs > 0) {
           this.scheduleHomeViewportSettleHydration();
           return;
         }
-        this.scheduleHomeLazyImageHydration(null, { viewportChanged: true });
-      }, MODERN_HOME_CONSTANTS.verticalScrollSettlePollMs);
+        this.scheduleHomeLazyImageHydration(this.getCurrentFocusedNode?.() || null, { viewportChanged: true });
+      }, delayMs);
     }
   };
 }

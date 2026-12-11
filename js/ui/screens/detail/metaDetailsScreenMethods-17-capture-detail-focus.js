@@ -10,7 +10,8 @@ export function createMetaDetailsScreenMethods17() {
     DETAIL_SCROLL_STIFFNESS,
     DETAIL_SCROLL_DAMPING_RATIO,
     DETAIL_SCROLL_MAX_FRAME_SECONDS,
-    escapeSelectorValue
+    escapeSelectorValue,
+    buildYoutubeEmbedUrl
   } = internals;
 
   return {
@@ -128,6 +129,28 @@ export function createMetaDetailsScreenMethods17() {
     isLegacyTvRuntime() {
       return Boolean(getTvRuntimePerformanceProfile().isLegacyTvRuntime);
     },
+    shouldUseImmediateFocusScroll() {
+      return Boolean(this.isLegacyTvRuntime() || this.isPerformanceConstrained());
+    },
+    cancelScrollAnimation(container, axis = "x") {
+      if (!container) {
+        return;
+      }
+      const key = axis === "y" ? "y" : "x";
+      const tweenMap = this.scrollAnimations || null;
+      const tweenState = tweenMap?.get?.(container);
+      if (tweenState?.[key]) {
+        cancelAnimationFrame(tweenState[key]);
+        tweenState[key] = null;
+      }
+      const springMap = this.springScrollAnimations || null;
+      const springState = springMap?.get?.(container);
+      if (springState?.[key]?.raf) {
+        cancelAnimationFrame(springState[key].raf);
+        springState[key] = null;
+        springMap.set(container, springState);
+      }
+    },
     shouldSuppressTrailerAutoplay() {
       const content = this.getDetailContentScroller();
       const focused = this.container?.querySelector(".focusable.focused") || null;
@@ -141,6 +164,7 @@ export function createMetaDetailsScreenMethods17() {
         this.heroPlayMenu ||
         this.libraryListMenu ||
         this.detailHoldDialog ||
+        this.activeRatingDialog?.isOpen ||
         this.posterOptionsController?.dialog
       );
     },
@@ -148,12 +172,9 @@ export function createMetaDetailsScreenMethods17() {
       if (!container) {
         return;
       }
+      // VIDAA runs its own focus animation, ahead of upstream's immediate-scroll rule.
       if (Platform.isVidaa()) {
         animateVidaaFocusScroll(this, container, axis, targetValue);
-        return;
-      }
-      if (!this.isLegacyTvRuntime()) {
-        this.animateSpringScroll(container, axis, targetValue);
         return;
       }
       const property = axis === "y" ? "scrollTop" : "scrollLeft";
@@ -163,8 +184,13 @@ export function createMetaDetailsScreenMethods17() {
           : Math.max(0, container.scrollWidth - container.clientWidth);
       const nextValue = Math.max(0, Math.min(max, Math.round(targetValue)));
       const startValue = Number(container[property] || 0);
-      if (Math.abs(startValue - nextValue) <= 1) {
+      if (this.shouldUseImmediateFocusScroll() || Math.abs(startValue - nextValue) <= 1) {
+        this.cancelScrollAnimation(container, axis);
         container[property] = nextValue;
+        return;
+      }
+      if (!this.isLegacyTvRuntime()) {
+        this.animateSpringScroll(container, axis, targetValue);
         return;
       }
 
@@ -204,6 +230,11 @@ export function createMetaDetailsScreenMethods17() {
 
       const startTime = performance.now();
       const tick = (now) => {
+        if (!container.isConnected) {
+          existing[key] = null;
+          map.set(container, existing);
+          return;
+        }
         const progress = Math.min(1, (now - startTime) / effectiveDuration);
         container[property] = Math.round(startValue + (nextValue - startValue) * ease(progress));
         if (progress < 1) {
@@ -232,14 +263,15 @@ export function createMetaDetailsScreenMethods17() {
           ? Math.max(0, container.scrollHeight - container.clientHeight)
           : Math.max(0, container.scrollWidth - container.clientWidth);
       const nextValue = Math.max(0, Math.min(max, Math.round(targetValue)));
+      const key = axis === "y" ? "y" : "x";
       const prefersReducedMotion = globalThis?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      if (prefersReducedMotion) {
+      if (this.shouldUseImmediateFocusScroll() || prefersReducedMotion) {
+        this.cancelScrollAnimation(container, axis);
         container[property] = nextValue;
         return;
       }
 
       const tweenMap = this.scrollAnimations || (this.scrollAnimations = new WeakMap());
-      const key = axis === "y" ? "y" : "x";
       const tweenState = tweenMap.get(container);
       if (tweenState?.[key]) {
         cancelAnimationFrame(tweenState[key]);
@@ -250,6 +282,11 @@ export function createMetaDetailsScreenMethods17() {
       const springMap = this.springScrollAnimations || (this.springScrollAnimations = new WeakMap());
       const existing = springMap.get(container) || {};
       const active = existing[key];
+      if (!active && Math.abs(Number(container[property] || 0) - nextValue) <= 1) {
+        this.cancelScrollAnimation(container, axis);
+        container[property] = nextValue;
+        return;
+      }
       if (active) {
         active.target = nextValue;
         active.stiffness = Number(options?.stiffness ?? active.stiffness ?? DETAIL_SCROLL_STIFFNESS);
@@ -277,6 +314,11 @@ export function createMetaDetailsScreenMethods17() {
       };
 
       const tick = (now) => {
+        if (!container.isConnected) {
+          existing[key] = null;
+          springMap.set(container, existing);
+          return;
+        }
         const deltaSeconds = Math.min(DETAIL_SCROLL_MAX_FRAME_SECONDS, Math.max(0.001, (now - state.lastTime) / 1000));
         state.lastTime = now;
         const displacement = state.position - Number(state.target || 0);
@@ -307,14 +349,44 @@ export function createMetaDetailsScreenMethods17() {
         this.trailerAutoplayTimer = null;
       }
       if (
-        !this.trailerSource ||
         this.isTrailerPlaying ||
         this.params?.autoOpenContinueWatching ||
         this.pendingEpisodeSelection ||
         this.pendingMovieSelection ||
-        this.shouldSuppressTrailerAutoplay() ||
-        !PlayerSettingsStore.get().trailerAutoplay
+        this.shouldSuppressTrailerAutoplay()
       ) {
+        return;
+      }
+      const handoff = this.trailerHandoff && (this.trailerHandoff.url || this.trailerHandoff.ytId) ? this.trailerHandoff : null;
+      if (handoff) {
+        const startAtSeconds = Math.max(0, Number(handoff.currentTime || 0));
+        this.trailerHandoff = null;
+        if (handoff.url) {
+          if (this.trailerSource?.kind !== "video" || this.trailerSource.url !== handoff.url) {
+            this.trailerSource = {
+              kind: "video",
+              url: String(handoff.url),
+              ytId: String(handoff.ytId || this.trailerSource?.ytId || "")
+            };
+          }
+        } else if (handoff.ytId && (!this.trailerSource || String(this.trailerSource.ytId || "") !== String(handoff.ytId))) {
+          const embedUrl = typeof buildYoutubeEmbedUrl === "function" ? buildYoutubeEmbedUrl(handoff.ytId) : "";
+          this.trailerSource = {
+            kind: "youtube",
+            ytId: String(handoff.ytId),
+            embedUrl
+          };
+        }
+        this.playTrailer({
+          muted: handoff.muted === true,
+          restart: true,
+          initiatedByUser: false,
+          preserveSource: true,
+          startAtSeconds
+        });
+        return;
+      }
+      if (!this.trailerSource || !PlayerSettingsStore.get().trailerAutoplay) {
         return;
       }
       this.trailerAutoplayTimer = setTimeout(
@@ -325,6 +397,14 @@ export function createMetaDetailsScreenMethods17() {
       );
     },
     detachTrailerMediaListeners() {
+      if (this.trailerUnmuteFallbackTimer) {
+        clearTimeout(this.trailerUnmuteFallbackTimer);
+        this.trailerUnmuteFallbackTimer = null;
+      }
+      if (this.trailerRevealSeekFallbackTimer) {
+        clearTimeout(this.trailerRevealSeekFallbackTimer);
+        this.trailerRevealSeekFallbackTimer = null;
+      }
       (this.trailerMediaListeners || []).forEach(({ target, eventName, handler }) => {
         target?.removeEventListener?.(eventName, handler);
       });

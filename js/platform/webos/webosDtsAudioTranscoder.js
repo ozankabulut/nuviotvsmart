@@ -7,6 +7,38 @@ async function companion(method, parameters) {
   if (payload.returnValue === false) throw new Error("Audio conversion unavailable");
   return payload;
 }
+async function localServiceBase() {
+  const health = await companion("ping", {});
+  const base = String(health.url || "").replace(/\/$/, "");
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base))
+    throw new Error("Local audio service unavailable");
+  return base;
+}
+// The service holds one session: a DTS conversion replaces this one, so a
+// return to the unconverted file opens it again.
+async function openCompatibleSource(controller, originalUrl) {
+  const base = await localServiceBase();
+  const created = await companion("audioTranscodeCreate", { url: originalUrl, compatible: true });
+  // Every audio track is FLAC or Opus: the service names a FLAC one to convert.
+  if (created.unsupportedAudio) {
+    controller.webOsUnsupportedAudioUrl = originalUrl;
+    throw new Error("Unsupported audio");
+  }
+  if (!created.id && created.trackNumber)
+    return { trackNumber: created.trackNumber, trackIndex: created.trackIndex };
+  if (!created.id || !created.path) throw new Error("Audio conversion unavailable");
+  controller.webOsCompatibleAudio = {
+    originalUrl,
+    id: created.id,
+    url: `${base}${created.path}/media.mkv`
+  };
+  return controller.webOsCompatibleAudio.url;
+}
+function playableOriginalUrl(controller, originalUrl) {
+  return controller.webOsCompatibleAudio?.originalUrl === originalUrl
+    ? openCompatibleSource(controller, originalUrl)
+    : Promise.resolve(originalUrl);
+}
 function active(controller, state) {
   return controller.webOsDtsAudioState === state && !state.cancelled;
 }
@@ -92,15 +124,30 @@ async function reload(controller, state, url) {
     const loaded = () => {
       if (!active(controller, state)) return failed();
       cleanup();
+      // The converted file only has Cues every ~10 s and LG's native player settles
+      // a plain currentTime on the preceding one (often the start). Use the exact
+      // seek, which decodes silently to the position before playback is shown.
+      let exact = false;
       try {
-        if (position > 0) video.currentTime = position;
+        if (position > 0) {
+          video.muted = state.originalMuted;
+          exact =
+            typeof controller.seekWebOsExactly === "function" &&
+            Boolean(controller.seekWebOsExactly(position, { paused: !state.resumePlayback }));
+          if (!exact) {
+            video.muted = true;
+            video.currentTime = position;
+          }
+        }
       } catch (_) {}
       state.preparing = false;
-      if (state.resumePlayback) {
-        if (controller.startupAudioGateActive) video.play()?.catch(() => {});
-        else controller.resume();
-      } else video.pause();
-      video.muted = state.originalMuted;
+      if (!exact) {
+        if (state.resumePlayback) {
+          if (controller.startupAudioGateActive) video.play()?.catch(() => {});
+          else controller.resume();
+        } else video.pause();
+        video.muted = state.originalMuted;
+      }
       controller.emitVideoEvent("webosaudioconversionchanged", {});
       resolve();
     };
@@ -167,7 +214,7 @@ async function fallback(controller, state) {
   if (state.id) await companion("audioTranscodeStop", { id: state.id }).catch(() => {});
   state.id = "";
   try {
-    await reload(controller, state, state.originalUrl);
+    await reload(controller, state, await playableOriginalUrl(controller, state.originalUrl));
     if (active(controller, state)) select(controller, state);
   } catch (_) {
     if (active(controller, state))
@@ -189,7 +236,10 @@ function poll(controller, state) {
     busy = true;
     try {
       const video = controller.video;
-      if (!state.cancelReload) state.originalMuted = video.muted;
+      // The exact seek mutes while it decodes to the target; that is not the
+      // mute state a later conversion reload must restore.
+      if (!state.cancelReload && !controller.isWebOsExactSeekInFlight?.())
+        state.originalMuted = video.muted;
       if (video.readyState > 0) state.lastPosition = Math.max(0, Number(video.currentTime) || 0);
       const response = await fetch(
         `${state.base}${state.path}/control?time=${Math.max(0, Number(video.currentTime) || 0)}`,
@@ -237,7 +287,8 @@ function poll(controller, state) {
           path: state.path,
           g: currentGeneration,
           downmix: state.downmix,
-          format: state.format
+          format: state.format,
+          bitrate: state.bitrate
         });
       }
       if (!video.paused && performance.now() - lastProgress > 30000)
@@ -271,6 +322,56 @@ export function createWebOsDtsAudioMethods() {
       this.webOsDtsAudioState = null;
       close(this, state);
       if (resetFailures || !this.webOsDtsAudioFailures) this.webOsDtsAudioFailures = new Set();
+      if (resetFailures) {
+        // A new source: release the compatible copy of the previous one.
+        const compatible = this.webOsCompatibleAudio;
+        this.webOsCompatibleAudio = null;
+        this.webOsCompatibleAudioAttempted = "";
+        this.webOsRejectedAudioCodecs = null;
+        this.webOsUnsupportedAudioUrl = "";
+        if (compatible) void companion("audioTranscodeStop", { id: compatible.id }).catch(() => {});
+      }
+    },
+    // webOS 6 refuses a whole MKV that declares FLAC or Opus audio, which its
+    // own media player decodes (#2085). Replay it once through the local
+    // service with those tracks hidden, when another audio track remains.
+    async startWebOsCompatibleAudioPlayback() {
+      const url = this.currentPlaybackUrl;
+      if (
+        !Platform.isWebOS() ||
+        !this.video ||
+        this.playbackEngine !== "native-file" ||
+        !/^https?:\/\//i.test(String(url || "")) ||
+        this.webOsCompatibleAudioAttempted === url
+      )
+        return false;
+      this.webOsCompatibleAudioAttempted = url;
+      try {
+        const compatible = await openCompatibleSource(this, url);
+        if (this.currentPlaybackUrl !== url) return false;
+        if (typeof compatible === "object") {
+          this.webOsRejectedAudioCodecs = new Set(["flac", "opus"]);
+          const index = Number(compatible.trackIndex) || 0;
+          return this.setWebOsAudioTrackWithDtsConversion(
+            { sourceTrackId: compatible.trackNumber },
+            index,
+            index,
+            "embedded",
+            true,
+            true
+          );
+        }
+        if (this.webOsCompatibleAudio?.originalUrl !== url) return false;
+        const compatibleUrl = compatible;
+        this.webOsRejectedAudioCodecs = new Set(["flac", "opus"]);
+        this.resetNativeMediaState();
+        this.applyNativeSource(compatibleUrl, "video/x-matroska", "native-file");
+        this.video.play()?.catch(() => {});
+        return true;
+      } catch (_) {
+        this.webOsCompatibleAudio = null;
+        return false;
+      }
     },
     setWebOsAudioTrackWithDtsConversion(
       track,
@@ -284,7 +385,10 @@ export function createWebOsDtsAudioMethods() {
       const previous = this.webOsDtsAudioState;
       const originalUrl = previous?.originalUrl || this.currentPlaybackUrl;
       const needsRestore = Boolean(previous?.id);
-      const originalMuted = previous?.cancelReload ? previous.originalMuted : this.video.muted;
+      const originalMuted =
+        previous && (previous.cancelReload || this.isWebOsExactSeekInFlight?.())
+          ? previous.originalMuted
+          : this.video.muted;
       this.stopWebOsDtsAudioTranscode();
       const state = {
         originalUrl,
@@ -306,7 +410,10 @@ export function createWebOsDtsAudioMethods() {
         key: `${originalUrl}|${track.sourceTrackId || targetIndex}`
       };
       this.webOsDtsAudioState = state;
-      if (resumeAfterSwitch && state.preparing) this.video.pause();
+      // At startup the original stream is silent (DTS) and the conversion takes a few
+      // seconds to start; hold the first frame instead of playing it and then
+      // reloading the converted file from a few seconds in.
+      if ((resumeAfterSwitch || this.startupAudioGateActive) && state.preparing) this.video.pause();
       this.emitVideoEvent("webosaudioconversionchanged", {});
       this.emitVideoEvent("webosaudiotrackselectionchanged", {
         status: "pending",
@@ -317,7 +424,8 @@ export function createWebOsDtsAudioMethods() {
       void (async () => {
         if (!attempt || this.webOsDtsAudioFailures.has(state.key)) {
           try {
-            if (needsRestore) await reload(this, state, originalUrl);
+            if (needsRestore)
+              await reload(this, state, await playableOriginalUrl(this, originalUrl));
             if (active(this, state)) select(this, state);
           } catch (_) {
             void fallback(this, state);
@@ -327,15 +435,14 @@ export function createWebOsDtsAudioMethods() {
         try {
           if (typeof WebAssembly !== "object" || typeof Worker !== "function")
             throw new Error("Audio conversion unavailable");
-          const health = await companion("ping", {});
+          state.base = await localServiceBase();
           if (!active(this, state)) return;
-          state.base = String(health.url || "").replace(/\/$/, "");
-          if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(state.base))
-            throw new Error("Local audio service unavailable");
           const created = await companion("audioTranscodeCreate", {
             url: originalUrl,
             trackNumber: Number(track.sourceTrackId) || 0,
-            trackIndex: targetIndex
+            trackIndex: targetIndex,
+            // Set once this TV refused the FLAC/Opus tracks of the current source.
+            hideIncompatible: Boolean(this.webOsRejectedAudioCodecs?.size)
           });
           if (!active(this, state)) {
             if (created.id)
@@ -345,7 +452,8 @@ export function createWebOsDtsAudioMethods() {
           state.id = created.id;
           state.path = created.path;
           state.downmix = created.downmix === true;
-          state.format = created.format === "truehd" ? "truehd" : "dts";
+          state.format = ["truehd", "flac"].includes(created.format) ? created.format : "dts";
+          state.bitrate = Number(created.bitrate) || 640;
           state.sourceTrackIndex = created.trackIndex;
           if (!state.id || !state.path) throw new Error("Audio conversion unavailable");
           state.onVideoError = (event) => {

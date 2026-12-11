@@ -89,7 +89,8 @@ export {
   buildCatalogOrderKey,
   catalogShouldShowOnHome,
   catalogSkipStep,
-  catalogSupportsExtra
+  catalogSupportsExtra,
+  selectHomeCatalogDescriptorsToLoad
 } from "../../../core/addons/homeCatalogs.js";
 
 export {
@@ -158,6 +159,7 @@ export {
   HOME_MODERN_HERO_BACKDROP_CROSSFADE_MS,
   HOME_PERF_DEBUG,
   HOME_RETURN_FOCUS_STATE_KEY,
+  HOME_ROUTE_RETURN_SETTLE_MS,
   HOME_ROW_RETRY_TIMEOUT_MS,
   HOME_ROW_TIMEOUT_MS,
   HOME_STABLE_GATE_TIMEOUT_MS
@@ -224,6 +226,7 @@ export {
   HERO_IMAGE_PRELOAD_TIMEOUT_MS,
   heroImagePreloadCache,
   preloadHeroBackdrop,
+  preloadHeroLogo,
   preloadImageSource,
   preloadHeroAssets,
   prepareHeroImageEnter
@@ -315,6 +318,7 @@ export {
   getCachedContinueWatchingEnrichment,
   applyCachedContinueWatchingEnrichment,
   saveContinueWatchingEnrichment,
+  saveContinueWatchingEnrichments,
   readContinueWatchingDisplaySnapshot,
   writeContinueWatchingDisplaySnapshot,
   buildContinueWatchingSignature,

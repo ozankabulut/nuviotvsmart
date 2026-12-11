@@ -49,7 +49,9 @@ const bundle = await build({
     }
   ]
 });
-let clock = 0,
+// Ambient marks the Tizen screensaver after ten idle seconds, so start the
+// fixture clock past that gate but before the one-minute Ambient timeout.
+let clock = 11000,
   route = "home",
   screen = {},
   started = 0,
@@ -72,6 +74,9 @@ const fixtures = {
     }
   },
   ScreenUtils: { indexFocusables() {} },
+  getTvRuntimePerformanceProfile: () => ({}),
+  getTrailerMountGraceMs: () => 0,
+  MODERN_HOME_CONSTANTS: {},
   DebridSettingsStore: { get: () => ({}) },
   StreamBadgeSettingsStore: { snapshot: () => ({}) },
   isPerformanceConstrainedRuntime: () => false,
@@ -96,6 +101,9 @@ ambient.show = () => {
   started++;
 };
 ambient.signature = JSON.stringify(["1", fixtures.AmbientModeStore.get()]);
+// Start in a steady Home tick: a route change would reset the idle clock.
+ambient.idleRoute = "home";
+ambient.trailerPlaying = false;
 ambient.tick();
 assert.equal(
   screenSaverBlocked,
@@ -117,6 +125,10 @@ screen = {};
 clock = 121000;
 ambient.tick();
 assert.equal(started, 0);
+// Ended trailer starts a fresh idle period; the screensaver block waits for
+// the same ten quiet seconds as the initial Home tick.
+clock = 131000;
+ambient.tick();
 assert.equal(screenSaverBlocked, true, "idle screen blocks the Tizen screensaver again");
 clock = 180999;
 ambient.tick();
@@ -140,10 +152,13 @@ const home = { container: { querySelectorAll: () => [video] } };
 assert.equal(api.isAmbientTrailerPlaying(home), true);
 video.ended = true;
 assert.equal(api.isAmbientTrailerPlaying(home), false);
-let listener, frame;
+let frame;
+let messageListener = null;
 context.window = {
-  addEventListener: (_, fn) => {
-    listener = fn;
+  addEventListener: (name, fn) => {
+    if (name === "message") {
+      messageListener = fn;
+    }
   },
   removeEventListener() {}
 };
@@ -151,6 +166,7 @@ context.document.createElement = () =>
   (frame = { dataset: {}, contentWindow: {}, addEventListener() {}, isConnected: true });
 const layer = {
   classList: classes(),
+  querySelector: () => null,
   appendChild: (node) => {
     node.parentElement = layer;
   }
@@ -160,7 +176,7 @@ api.createHomeScreenMethods13().mountTrailerLayer.call({ clearTrailerLayer() {} 
   embedUrl: "http://localhost/fixture"
 });
 const message = (data, source = frame.contentWindow) =>
-  listener({ source, data: { source: "nuvio-youtube-proxy", ...data } });
+  messageListener({ source, data: { source: "nuvio-youtube-proxy", ...data } });
 message({ type: "state", state: { paused: false, loading: false } }, {});
 assert.equal(frame.dataset.ambientTrailerPlaying, undefined, "ignore another frame");
 message({ type: "state", state: { paused: false, loading: false } });
@@ -310,8 +326,11 @@ for (const landscape of [false, true]) {
           const config = flowMethods.getFocusedPosterFlowConfig.call(state);
           const autoplay = enabled && !suppressed && (landscape || expand);
           const inCard = target === "expanded_card";
+          // Android only suppresses expansion for the explicit HERO_MEDIA_NO_EXPAND
+          // target; HERO_MEDIA still expands while the trailer plays in the hero.
+          const suppressExpansion = autoplay && target === "hero_media_no_expand";
           const expectedExpand =
-            !(autoplay && !inCard) && ((expand && !landscape) || (landscape && autoplay && inCard));
+            !suppressExpansion && ((expand && !landscape) || (landscape && autoplay && inCard));
           assert.equal(config.shouldPreviewTrailer, autoplay);
           assert.equal(config.shouldExpand, expectedExpand, JSON.stringify(prefs));
           assert.equal(
@@ -330,7 +349,7 @@ for (const source of [null, { url: "trailer.mp4" }]) {
     layoutPrefs: {
       focusedPosterBackdropExpandEnabled: true,
       focusedPosterBackdropTrailerEnabled: true,
-      focusedPosterBackdropTrailerPlaybackTarget: "hero_media"
+      focusedPosterBackdropTrailerPlaybackTarget: "hero_media_no_expand"
     },
     focusedPosterFlowToken: 1,
     isModernPosterNode: () => true,

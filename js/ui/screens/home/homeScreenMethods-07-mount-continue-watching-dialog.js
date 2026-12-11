@@ -4,6 +4,7 @@ import * as internals from "./homeScreenContext.js";
 
 export function createHomeScreenMethods07() {
   const {
+    Router,
     watchedItemsRepository,
     savedLibraryRepository,
     libraryRepository,
@@ -15,6 +16,14 @@ export function createHomeScreenMethods07() {
     normalizeCatalogItem
   } = internals;
 
+  // FolderDetailScreen inherits these methods and opens the same hold menu, so the
+  // guard checks the screen that started the request, not the "home" route name.
+  const isDialogRequestActive = (screen, loadToken, dialogToken) =>
+    loadToken === screen.homeLoadToken &&
+    dialogToken === screen.homeDialogRequestToken &&
+    Boolean(screen.container) &&
+    Router.getCurrentScreen?.() === screen;
+
   return {
     mountContinueWatchingDialog() {
       const item = this.getContinueWatchingMenuItem();
@@ -24,15 +33,18 @@ export function createHomeScreenMethods07() {
       this.lockHomeHoldFocus();
       this.destroyHomeHoldDialog();
       const options = this.getContinueWatchingMenuOptions();
+      // A pointer hold has no Enter keyup to release the suppression.
+      const suppressEnter = !this.continueWatchingMenu?.fromPointer;
       this._homeHoldDialog = new NuvioDialog({
         title: item.title || "Untitled",
         subtitle: t("cw_dialog_subtitle", {}, "Choose what you want to do with this item."),
         widthVw: 37.5,
-        suppressEnterUntilKeyUp: true,
+        suppressEnterUntilKeyUp: suppressEnter,
         buttons: options.map((option, index) => ({
           label: option.label,
           key: option.action,
           onAction: () => {
+            this.suppressHoldMenuEnterUntilKeyUp = false;
             this.continueWatchingMenu = {
               ...(this.continueWatchingMenu || {}),
               optionIndex: index
@@ -40,9 +52,12 @@ export function createHomeScreenMethods07() {
             void this.activateContinueWatchingMenuOption();
           }
         })),
-        onDismiss: () => this.dismissContinueWatchingMenu()
+        onDismiss: () => {
+          this.suppressHoldMenuEnterUntilKeyUp = false;
+          this.dismissContinueWatchingMenu();
+        }
       }).mount(document.body);
-      this.suppressHoldMenuEnterUntilKeyUp = true;
+      this.suppressHoldMenuEnterUntilKeyUp = suppressEnter;
       this.scheduleHoldMenuScrollRestore();
       return true;
     },
@@ -54,15 +69,17 @@ export function createHomeScreenMethods07() {
       this.lockHomeHoldFocus();
       this.destroyHomeHoldDialog();
       const options = this.getPosterHoldMenuOptions();
+      const suppressEnter = !this.posterHoldMenu?.fromPointer;
       this._homeHoldDialog = new NuvioDialog({
         title: item.name || "Untitled",
         subtitle: t("home_poster_dialog_subtitle", {}, "Title actions"),
         widthVw: 37.5,
-        suppressEnterUntilKeyUp: true,
+        suppressEnterUntilKeyUp: suppressEnter,
         buttons: options.map((option, index) => ({
           label: option.label,
           key: option.action,
           onAction: () => {
+            this.suppressHoldMenuEnterUntilKeyUp = false;
             this.posterHoldMenu = {
               ...(this.posterHoldMenu || {}),
               optionIndex: index
@@ -70,9 +87,12 @@ export function createHomeScreenMethods07() {
             void this.activatePosterHoldMenuOption();
           }
         })),
-        onDismiss: () => this.dismissPosterHoldMenu()
+        onDismiss: () => {
+          this.suppressHoldMenuEnterUntilKeyUp = false;
+          this.dismissPosterHoldMenu();
+        }
       }).mount(document.body);
-      this.suppressHoldMenuEnterUntilKeyUp = true;
+      this.suppressHoldMenuEnterUntilKeyUp = suppressEnter;
       this.scheduleHoldMenuScrollRestore();
       return true;
     },
@@ -105,6 +125,7 @@ export function createHomeScreenMethods07() {
         panelClassName: "poster-list-picker-dialog-panel",
         actionsClassName: "poster-list-picker-actions",
         onDismiss: () => {
+          this.suppressHoldMenuEnterUntilKeyUp = false;
           this._homeHoldDialog = null;
           this.posterListPicker = null;
           this.restorePosterHoldMenuFocus();
@@ -118,7 +139,12 @@ export function createHomeScreenMethods07() {
       if (!item?.id) {
         return false;
       }
+      const loadToken = this.homeLoadToken;
+      const dialogToken = (this.homeDialogRequestToken = (this.homeDialogRequestToken || 0) + 1);
       const tabs = await libraryRepository.getListTabs().catch(() => []);
+      if (!isDialogRequestActive(this, loadToken, dialogToken)) {
+        return false;
+      }
       const contentType = item.type || "movie";
       const resolvedTabs =
         Array.isArray(tabs) && tabs.length
@@ -138,7 +164,13 @@ export function createHomeScreenMethods07() {
         imdbRating: item.imdbRating == null ? null : Number(item.imdbRating),
         genres: Array.isArray(item.genres) ? item.genres : []
       };
-      const snapshot = await libraryRepository.getMembershipSnapshot(libraryItem).catch(() => ({ listMembership: {} }));
+      const [snapshot, sourceMode] = await Promise.all([
+        libraryRepository.getMembershipSnapshot(libraryItem).catch(() => ({ listMembership: {} })),
+        libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL)
+      ]);
+      if (!isDialogRequestActive(this, loadToken, dialogToken)) {
+        return false;
+      }
       if (this.posterHoldMenu) {
         this.pendingPosterHoldFocus = {
           rowIndex: Number(this.posterHoldMenu.rowIndex || 0),
@@ -150,7 +182,7 @@ export function createHomeScreenMethods07() {
       this.posterHoldMenu = null;
       this.posterListPicker = {
         item: libraryItem,
-        sourceMode: await libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL),
+        sourceMode,
         tabs: resolvedTabs,
         membership: Object.fromEntries(resolvedTabs.map((tab) => [tab.key, Boolean(snapshot?.listMembership?.[tab.key])])),
         error: ""
@@ -228,21 +260,26 @@ export function createHomeScreenMethods07() {
         node.dataset.itemType || "movie"
       );
     },
-    async openPosterHoldMenu(node) {
+    async openPosterHoldMenu(node, fromPointer = false) {
       const item = this.getPosterItemFromNode(node);
       if (!item?.id) {
         return false;
       }
+      const loadToken = this.homeLoadToken;
+      const dialogToken = (this.homeDialogRequestToken = (this.homeDialogRequestToken || 0) + 1);
       this.cancelPendingContinueWatchingEnter();
       this.cancelPendingContinueWatchingHold();
       this.continueWatchingMenu = null;
       this.holdMenuScrollState = this.captureHoldMenuScrollState();
-      const [isSaved, repositoryWatched] = await Promise.all([
+      const [isSaved, repositoryWatched, librarySourceMode] = await Promise.all([
         savedLibraryRepository.isSaved(item.id).catch(() => false),
-        watchedItemsRepository.isWatched(item.id).catch(() => false)
+        watchedItemsRepository.isWatched(item.id, { contentType: item.type || "movie" }).catch(() => false),
+        libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL)
       ]);
+      if (!isDialogRequestActive(this, loadToken, dialogToken)) {
+        return false;
+      }
       const isWatched = isTitleItemWatched(item, this.watchedTitleIds) || Boolean(repositoryWatched);
-      const librarySourceMode = await libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL);
       this.posterHoldMenu = {
         item,
         index: Number(node?.dataset?.itemIndex || 0),
@@ -251,11 +288,14 @@ export function createHomeScreenMethods07() {
         optionIndex: 0,
         isSaved: Boolean(isSaved),
         isWatched: Boolean(isWatched),
-        librarySourceMode
+        librarySourceMode,
+        fromPointer
       };
       return this.mountPosterHoldDialog();
     },
     closePosterHoldMenu() {
+      this.homeDialogRequestToken = (this.homeDialogRequestToken || 0) + 1;
+      this.suppressHoldMenuEnterUntilKeyUp = false;
       if (!this.posterHoldMenu) {
         return false;
       }
@@ -271,11 +311,12 @@ export function createHomeScreenMethods07() {
       this.holdMenuScrollState = null;
       return true;
     },
-    openContinueWatchingMenu(node) {
+    openContinueWatchingMenu(node, fromPointer = false) {
       const item = this.getContinueWatchingItemFromNode(node);
       if (!item?.contentId) {
         return false;
       }
+      this.homeDialogRequestToken = (this.homeDialogRequestToken || 0) + 1;
       this.cancelPendingContinueWatchingEnter();
       this.posterHoldMenu = null;
       this.holdMenuScrollState = this.captureHoldMenuScrollState();
@@ -285,11 +326,13 @@ export function createHomeScreenMethods07() {
         index: Number(node?.dataset?.navCol || 0),
         rowKey: this.getNodeRowKey(node) || "continue_watching",
         optionIndex: 0,
-        item
+        item,
+        fromPointer
       };
       return this.mountContinueWatchingDialog();
     },
     closeContinueWatchingMenu() {
+      this.suppressHoldMenuEnterUntilKeyUp = false;
       if (!this.continueWatchingMenu) {
         return false;
       }

@@ -187,7 +187,11 @@ import {
   uniqueNonEmptyValues
 } from "./homeUtils.js";
 
-import { preloadHeroBackdrop, prepareHeroImageEnter } from "./homeScreenHelpers-02-extract-release-date-text.js";
+import {
+  preloadHeroBackdrop,
+  prepareHeroImageEnter,
+  restoreHeroImageTransition
+} from "./homeScreenHelpers-02-extract-release-date-text.js";
 
 export function animateHeroBackdropSwap(
   backdrop,
@@ -213,13 +217,29 @@ export function animateHeroBackdropSwap(
   // The visible bitmap layer on Tizen; the <img> stays the hero's anchor element.
   const getCanvas = () => parent?.querySelector?.(".home-hero-backdrop-canvas:not(.home-hero-backdrop-transition-ghost)") || null;
 
+  const releaseCanvasLayer = (node) => {
+    if (!node) {
+      return;
+    }
+    if (String(node.tagName || "").toUpperCase() === "CANVAS") {
+      node.width = 0;
+      node.height = 0;
+    }
+    node.remove?.();
+  };
+
   const clearGhosts = () => {
-    parent?.querySelectorAll?.(".home-hero-backdrop-transition-ghost")?.forEach((node) => node.remove());
+    parent?.querySelectorAll?.(".home-hero-backdrop-transition-ghost")?.forEach(releaseCanvasLayer);
   };
 
   const finalize = () => {
     if (Number(backdrop.heroBackdropTransitionToken || 0) !== token) {
       return;
+    }
+    restoreHeroImageTransition(backdrop);
+    const canvas = getCanvas();
+    if (canvas) {
+      restoreHeroImageTransition(canvas);
     }
     backdrop.classList.remove("home-hero-backdrop-transition-enter", "is-visible");
     getCanvas()?.classList?.remove("home-hero-backdrop-transition-enter", "is-visible");
@@ -245,7 +265,7 @@ export function animateHeroBackdropSwap(
   };
 
   const showImageLayer = () => {
-    getCanvas()?.remove();
+    releaseCanvasLayer(getCanvas());
     backdrop.heroBackdropCanvasSrc = "";
     backdrop.style.removeProperty("visibility");
   };
@@ -267,7 +287,7 @@ export function animateHeroBackdropSwap(
   }
 
   preloadHeroBackdrop(normalizedSrc).then((result) => {
-    if (Number(backdrop.heroBackdropTransitionToken || 0) !== token) {
+    if (Number(backdrop.heroBackdropTransitionToken || 0) !== token || backdrop.isConnected === false) {
       return;
     }
     const bitmap = result.bitmap;
@@ -291,14 +311,23 @@ export function animateHeroBackdropSwap(
     let layer = backdrop;
     if (bitmap && parent) {
       const previousCanvas = getCanvas();
-      layer = document.createElement("canvas");
-      layer.className = "home-hero-backdrop home-hero-backdrop-canvas";
+      if (singleLayer && previousCanvas) {
+        // Reuse the layer in place instead of churning the compositor with a
+        // fresh canvas per swap. The enter reset below hides the reused layer
+        // first, otherwise the new artwork would paint and fade the old one out.
+        layer = previousCanvas;
+        layer.classList.remove("home-hero-backdrop-transition-ghost", "is-fading-out");
+      } else {
+        layer = document.createElement("canvas");
+        layer.className = "home-hero-backdrop home-hero-backdrop-canvas";
+        // Last in the wrap, so it paints above the fading ghost.
+        parent.appendChild(layer);
+        releaseCanvasLayer(previousCanvas);
+      }
       layer.width = bitmap.width;
       layer.height = bitmap.height;
       layer.getContext("2d")?.drawImage(bitmap, 0, 0);
-      // Last in the wrap, so it paints above the fading ghost.
-      parent.appendChild(layer);
-      previousCanvas?.remove();
+      prepareHeroImageEnter(layer, "home-hero-backdrop-transition-enter");
       backdrop.heroBackdropCanvasSrc = normalizedSrc;
       // Dropping src releases the full-size decode; the canvas carries the artwork.
       backdrop.removeAttribute("src");
@@ -306,15 +335,16 @@ export function animateHeroBackdropSwap(
     } else {
       showImageLayer();
       backdrop.setAttribute("src", normalizedSrc);
+      prepareHeroImageEnter(layer, "home-hero-backdrop-transition-enter");
     }
-    prepareHeroImageEnter(layer, "home-hero-backdrop-transition-enter");
     backdrop.classList.remove("placeholder");
     backdrop.setAttribute("alt", normalizedAlt);
 
     const reveal = () => {
-      if (Number(backdrop.heroBackdropTransitionToken || 0) !== token) {
+      if (Number(backdrop.heroBackdropTransitionToken || 0) !== token || backdrop.isConnected === false) {
         return;
       }
+      restoreHeroImageTransition(layer);
       layer.classList.add("is-visible");
       ghost?.classList?.add("is-fading-out");
       setTimeout(() => {
@@ -322,13 +352,11 @@ export function animateHeroBackdropSwap(
       }, durationMs);
     };
     requestAnimationFrame(() => {
-      if (singleLayer) {
-        reveal();
+      if (Number(backdrop.heroBackdropTransitionToken || 0) !== token || backdrop.isConnected === false) {
         return;
       }
-      if (Number(backdrop.heroBackdropTransitionToken || 0) !== token) {
-        return;
-      }
+      // The reset painted one frame with transitions suppressed; the next
+      // frame restores them and fades the settled artwork in.
       requestAnimationFrame(reveal);
     });
   });

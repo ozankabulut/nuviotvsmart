@@ -71,6 +71,7 @@ export function createPlayerScreenMethods15() {
     renderPlayerUi() {
       this.uiRefs = null;
       this.lastUiTickState = null;
+      this.renderedSubtitleAutoSyncStatusMarkup = "";
       this.container.querySelector("#playerUiRoot")?.remove();
 
       const root = document.createElement("div");
@@ -97,9 +98,10 @@ export function createPlayerScreenMethods15() {
         const header = this.getPlayerHeaderData();
         const loadingMeta = this.getLoadingOverlayMeta();
         const osdClockEnabled = Boolean(PlayerSettingsStore.get().osdClockEnabled);
+        const safeBackdropUrl = loadingMeta.backdropUrl ? escapeAttribute(loadingMeta.backdropUrl.replace(/'/g, "%27")) : "";
         root.innerHTML = `
             <div id="playerLoadingOverlay" class="player-loading-overlay">
-              <div class="player-loading-backdrop"${loadingMeta.backdropUrl ? ` style="background-image:url('${loadingMeta.backdropUrl}')"` : ""}></div>
+              <div class="player-loading-backdrop"${safeBackdropUrl ? ` style="background-image:url('${safeBackdropUrl}')"` : ""}></div>
               <div class="player-loading-gradient"></div>
               <div class="player-loading-center">
                 <div class="player-loading-identity${loadingMeta.logoUrl ? " has-logo" : ""}">
@@ -163,6 +165,7 @@ export function createPlayerScreenMethods15() {
 
             <div id="playerModalBackdrop" class="player-modal-backdrop hidden"></div>
             <div id="playerSubtitleDialog" class="player-modal player-subtitle-modal hidden"></div>
+            <div id="playerSubtitleAutoSyncStatus" class="player-subtitle-autosync-status hidden" role="status"></div>
             <div id="playerSubtitleDelayOverlay" class="player-subtitle-delay-overlay hidden"></div>
             <div id="playerSubtitleTimingDialog" class="player-subtitle-timing-modal hidden"></div>
             <div id="playerAudioDialog" class="player-modal player-audio-modal hidden"></div>
@@ -208,6 +211,9 @@ export function createPlayerScreenMethods15() {
 
       this.container.appendChild(root);
       this.cachePlayerUiRefs(root);
+      if (!this.isExternalFrameMode()) {
+        this.syncHdrPresentation?.();
+      }
       this.syncPlayerOverlayLayoutState();
       this.bindLoadingLogoFallback();
       if (!this.isExternalFrameMode()) {
@@ -260,6 +266,7 @@ export function createPlayerScreenMethods15() {
             postPlay: uiRoot.querySelector("#playerPostPlayRecommendation"),
             modalBackdrop: uiRoot.querySelector("#playerModalBackdrop"),
             subtitleDialog: uiRoot.querySelector("#playerSubtitleDialog"),
+            subtitleAutoSyncStatus: uiRoot.querySelector("#playerSubtitleAutoSyncStatus"),
             subtitleDelayOverlay: uiRoot.querySelector("#playerSubtitleDelayOverlay"),
             subtitleTimingDialog: uiRoot.querySelector("#playerSubtitleTimingDialog"),
             audioDialog: uiRoot.querySelector("#playerAudioDialog"),

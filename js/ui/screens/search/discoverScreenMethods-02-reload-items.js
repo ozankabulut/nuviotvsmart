@@ -293,6 +293,7 @@ export function createDiscoverScreenMethods02() {
       }
       const gridNode = this.container.querySelector("#discoverGridMount");
       if (gridNode instanceof HTMLElement) {
+        gridNode.classList.toggle("discover-grid-landscape", Boolean(this.layoutPrefs?.modernLandscapePostersEnabled));
         const loadedPosters = this.captureLoadedDiscoverPosters();
         gridNode.innerHTML = this.renderDiscoverCards(selectedCatalog);
         this.restoreLoadedDiscoverPosters(loadedPosters);

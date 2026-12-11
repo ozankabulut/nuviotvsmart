@@ -211,6 +211,8 @@ const panel = {
 };
 createPlayerScreenMethods63().renderSourcesPanel.call({
   cancelScheduledSourcesPanelRender() {},
+  // Upstream 1.5.x offers "play without audio" in the sources panel.
+  canPlayWithoutAudio: () => false,
   uiRefs: { sourcesPanel: panel },
   sourcesPanelVisible: true,
   sourcesFocus: { zone: "list", index: 0 },

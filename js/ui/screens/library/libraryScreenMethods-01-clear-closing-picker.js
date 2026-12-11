@@ -21,6 +21,7 @@ export function createLibraryScreenMethods01() {
     escapeHtml,
     t,
     scrollIntoNearestView,
+    scrollFocusedIntoContainer,
     filterStructureSignature
   } = internals;
 
@@ -236,7 +237,14 @@ export function createLibraryScreenMethods01() {
       }
       if (!sidebarFocused) {
         this.lastMainFocus = target;
-        if (!this.scrollVidaaLibraryCardIntoView(target)) {
+        const main = this.container?.querySelector(".library-main");
+        if (this.scrollVidaaLibraryCardIntoView(target)) {
+          // VIDAA port: grid cards use the VIDAA focus scroll animation.
+        } else if (main && main.contains(target) && !target.closest?.(".library-picker-menu")) {
+          const topRow = main.querySelector(".library-view-mode-row");
+          const isTopRow = topRow ? topRow.contains(target) : target === main.querySelector(".focusable");
+          scrollFocusedIntoContainer(main, target, { pad: 56, isTopRow });
+        } else {
           scrollIntoNearestView(target);
         }
         if (target.closest?.(".library-actions-row") && target.dataset.action) {

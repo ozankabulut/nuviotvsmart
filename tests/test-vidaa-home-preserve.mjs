@@ -69,7 +69,10 @@ function buildScreen({
     },
     resetHomeArtworkRescaler() {
       calls.reset += 1;
-    }
+    },
+    // Upstream 1.5.x cleanup also resets the hero artwork worker and logo cache.
+    resetHeroArtworkWorker() {},
+    resetHeroLogoRescaleCache() {}
   });
   context.globalThis = context;
   vm.runInContext(

@@ -60,7 +60,9 @@ function parseTrackEntries(bytes, element) {
         const field = find(id);
         if (!field) return "";
         if (field.end - field.start > 1024) throw new Error("Oversized track string");
-        return new TextDecoder("utf-8", { fatal: true })
+        // Legacy muxers still write Latin-1/CP1250 names. Decode with U+FFFD
+        // replacement like Android's UTF-8 decoder instead of dropping the file.
+        return new TextDecoder("utf-8")
           .decode(bytes.subarray(field.start, field.end))
           .replace(/\0+$/, "")
           .trim();
@@ -165,7 +167,7 @@ export function matroskaTracksOffset(bytes) {
 
 export async function fetchMatroskaTracks(url) {
   if (!/^https?:\/\//i.test(url)) return [];
-  return runRangeProbe(PROBE_TIMEOUT_MS, async (probe) => {
+  const tracks = await runRangeProbe(PROBE_TIMEOUT_MS, async (probe) => {
     const header = await fetchRange(url, {}, 0, INITIAL_HEADER_BYTES, probe, PARTIAL_ONLY);
     // Skip the larger read for containers that cannot carry Matroska tracks.
     if (
@@ -202,4 +204,6 @@ export async function fetchMatroskaTracks(url) {
     combined.set(tail, header.length);
     return parseMatroskaTracks(combined);
   });
+  // A probe that ran out of time still means "no tracks" for track discovery.
+  return tracks || [];
 }

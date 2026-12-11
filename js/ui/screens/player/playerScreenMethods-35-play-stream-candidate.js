@@ -35,6 +35,7 @@ export function createPlayerScreenMethods35() {
     PlayerSettingsStore,
     isAutoPlayEffectivelyEnabled,
     Environment,
+    PlayerController,
     addonRepository
   } = internals;
 
@@ -595,8 +596,10 @@ export function createPlayerScreenMethods35() {
       };
       this.sourceFallbackInFlight = true;
       this.loadingVisible = true;
+      this.loadingTorrentStatus = t("player_finding_next_stream", {}, "Finding the next stream…");
       this.updateLoadingVisibility?.();
       this.refreshLoadingOverlayPresentation?.();
+      this.syncLoadingOverlayStatus?.();
       void (async () => {
         try {
           // Joins the source search, so results already found are reused.
@@ -614,6 +617,9 @@ export function createPlayerScreenMethods35() {
               .map((addon) => String(addon?.displayName || addon?.name || "").trim())
               .filter(Boolean)
           );
+          if (!this.isActiveMountToken(mountToken)) {
+            return;
+          }
           while (this.sourceFallbackAttempts < maxSources) {
             const next = nextSourceFallbackCandidate({
               streams: this.streamCandidates,
@@ -628,6 +634,9 @@ export function createPlayerScreenMethods35() {
             }
             triedKeys.add(sourceFallbackKey(next));
             this.sourceFallbackAttempts += 1;
+            this.loadingTorrentStatus = t("player_trying_next_stream", [this.sourceFallbackAttempts], `Trying next stream (attempt %1$d)…`);
+            this.refreshLoadingOverlayPresentation?.();
+            this.syncLoadingOverlayStatus?.();
             let playable = { ...next };
             if (!streamDirectPlaybackUrl(playable)) {
               if (!DirectDebridResolver.canResolveStream(playable, resolveContext)) {
@@ -655,6 +664,7 @@ export function createPlayerScreenMethods35() {
             this.sourceFallbackInFlight = false;
             this.autoSelectedSourceKey = sourceFallbackKey(playable);
             triedKeys.add(`url:${url}`);
+            this.loadingTorrentStatus = "";
             await this.playStreamCandidate(playable, { preservePlaybackState: true, mountToken });
             return;
           }
@@ -662,12 +672,16 @@ export function createPlayerScreenMethods35() {
           StreamLinkCacheStore.remove(linkCacheParams);
         } catch (error) {
           console.warn("Source fallback failed", error);
+          this.loadingTorrentStatus = "";
+        }
+        if (!this.isActiveMountToken(mountToken)) {
+          return;
         }
         this.sourceFallbackInFlight = false;
-        if (this.isActiveMountToken(mountToken)) {
-          this.sourceFallbackExhausted = true;
-          this.showStartupError(message, errorOptions);
-        }
+        this.sourceFallbackExhausted = true;
+        this.loadingTorrentStatus = "";
+        const exhausted = t("player_stream_fallback_exhausted", {}, "No more working streams. Choose another source or retry.");
+        this.showStartupError(String(message || "").trim() ? `${exhausted}\n${message}` : exhausted, errorOptions);
       })();
       return true;
     },
@@ -725,6 +739,14 @@ export function createPlayerScreenMethods35() {
         return `${t("player_error_decoder", {}, "Decoder error")}\n\n${unsupported}`;
       }
       if (code === 4) {
+        // webOS 6 refused the file for its audio, and no track could be converted (#2085).
+        if (PlayerController.webOsUnsupportedAudioUrl && PlayerController.webOsUnsupportedAudioUrl === this.activePlaybackUrl) {
+          return t(
+            "player_error_unsupported_format",
+            ["audio"],
+            "This stream uses a format your device may not support. Try a different source. [%1$s]"
+          );
+        }
         if (this.isDebridPlaybackCandidate(streamCandidate)) {
           return t("player_error_stream_load_failed", {}, "Playback failed to load");
         }

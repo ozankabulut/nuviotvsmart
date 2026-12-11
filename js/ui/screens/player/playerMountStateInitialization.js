@@ -5,6 +5,7 @@ import * as internals from "./playerScreenContext.js";
 export function initializePlayerMountState(params, initialStreamUrl) {
   const {
     aspectModeIndex,
+    ASPECT_MODE_DEFINITIONS,
     DeviceLocalPlayerPreferences,
     PostPlayRecommendationController,
     normalizePlayerEpisodeMetadata,
@@ -19,6 +20,8 @@ export function initializePlayerMountState(params, initialStreamUrl) {
     normalizeParentalWarnings
   } = internals;
   this.livePlaybackLatched = false;
+  this.livePlaybackAvPlayProbeKey = null;
+  this.livePlaybackAvPlayProbeRetryAt = 0;
   this.liveDurationGrowth = null;
   this.liveWatchClock = new LivePlaybackWatchClock();
   this.subtitles = [];
@@ -42,7 +45,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.automaticSubtitleSyncRunToken = 0;
   this.automaticSubtitleSyncTimer = null;
   this.automaticSubtitleSyncStartupKey = "";
-  this.autoSyncedSubtitleUrl = "";
+  this.autoSyncStatus = null;
   this.currentAddonSubtitleSource = null;
   this.subtitleDialogTab = "builtIn";
   this.subtitleDialogIndex = 0;
@@ -72,6 +75,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.startupImplicitAudioFallback = null;
   this.userAudioTrackSelected = false;
   this.tizenLateAudioPreferenceAttempted = false;
+  this.webOsLateAudioPreferenceAttempted = false;
   this.startupAudioTrackSetSignature = "";
   this.startupAudioPreferenceRetryTimer = null;
   this.startupAudioPreferenceRetryDeadline = 0;
@@ -145,7 +149,12 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.streamCandidatesByVideoId = new Map();
   this.streamCandidatesLoadPromises = new Map();
 
-  this.aspectModeIndex = aspectModeIndex(DeviceLocalPlayerPreferences.getAspectMode());
+  const savedAspectMode = ASPECT_MODE_DEFINITIONS[aspectModeIndex(DeviceLocalPlayerPreferences.getAspectMode())].id;
+  // A mode this platform does not offer falls back to fit.
+  this.aspectModeIndex = Math.max(
+    0,
+    this.aspectModes.findIndex((mode) => mode.id === savedAspectMode)
+  );
   this.aspectToastTimer = null;
   this.speedDialogVisible = false;
   this.speedDialogIndex = Math.max(0, PLAYER_SPEEDS.indexOf(1));
@@ -211,6 +220,8 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.stillWatchingPromptFocusArmed = false;
   this.stillWatchingPromptFocus = "continue";
   this.playerBackNavigationInProgress = false;
+  this.playerFallbackNavigationInFlight = false;
+  this.playerHiddenExitPending = false;
   this.nextEpisodeCardDismissed = false;
   this.nextEpisodeBackExitArmed = false;
   this.postPlayPlaybackEnded = false;
@@ -235,6 +246,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.postPlaySubtitleOutputHidden = false;
   this.postPlayHiddenTextTrackIndexes = [];
   this.postPlayTrailerMedia = null;
+  this.postPlayTrailerPendingNode = null;
   this.postPlayTrailerMessageHandler = null;
   this.postPlayTrailerGeneration = 0;
   this.postPlayTrailerExitTimer = null;
@@ -268,6 +280,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.skipIntervals = [];
   this.chapterSkipIntervalsLoaded = false;
   this.chapterSkipIntervalsRetryAt = 0;
+  this.chapterProbeTimeouts = 0;
   this.chaptersRequestToken = 0;
   this.chaptersFetchInFlight = false;
   this.skipIntroApiIntervals = [];
@@ -364,6 +377,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.startupErrorMessage = "";
   this.startupErrorMediaCode = 0;
   this.startupErrorDetails = [];
+  this.startupErrorFocusIndex = 0;
   this.startupPlaybackBaselineSeconds = null;
   this.startupPlaybackHasAdvanced = false;
   this.paused = false;
@@ -397,9 +411,25 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.tickTimer = null;
   this.uiTickPendingTimer = null;
   this.lastUiTickAt = 0;
+  this.lastSlowUiTickAt = 0;
+  this.lastSlowUiTickStateKey = "";
   this.skipIntervalCheckTimer = null;
   this.skipIntervalsRequestToken = Number(this.skipIntervalsRequestToken || 0);
   this.videoListeners = [];
   this.mediaSessionHandlersBound = false;
   this.mediaSessionActions = [];
+  this.hdrPlaybackSourceKey = "";
+  this.hdrPlaybackSourceUrl = "";
+  this.hdrPlaybackKey = "";
+  this.hdrPlaybackFirstCheckedAt = 0;
+  this.hdrPlaybackCheckedAt = 0;
+  this.currentPlaybackIsHdr = undefined;
+  this.hdrDimApplied = false;
+  this.hdrAwaitingStreamStart = false;
+  this.hdrAwaitingStreamStartToken = 0;
+  this.hdrPresentationSignature = "";
+  this.hdrTransitionBlackoutActive = false;
+  this.hdrTransitionBlackoutTimer = null;
+  this.hdrTransitionBlackoutPendingConfirmation = false;
+  this.hdrTransitionBlackoutUsedForSourceKey = "";
 }

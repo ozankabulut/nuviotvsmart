@@ -29,16 +29,31 @@ export function createPlayerScreenMethods20() {
         video?.seeking ||
         readyState < 3 ||
         PlayerController.isWebOsDtsAudioBuffering?.() ||
-        PlayerController.webOsDtsAudioState?.cancelReload
+        PlayerController.webOsDtsAudioState?.cancelReload ||
+        PlayerController.isTizenDtsAudioBuffering?.()
       );
     },
     syncNativePausedStateForPauseOverlay() {
-      if (
-        this.isExternalFrameMode() ||
-        this.isBufferingForPauseOverlay() ||
-        this.startupAudioGateActive ||
-        (typeof PlayerController.isUsingAvPlay === "function" && PlayerController.isUsingAvPlay())
-      ) {
+      if (this.isExternalFrameMode() || this.isBufferingForPauseOverlay() || this.startupAudioGateActive) {
+        return false;
+      }
+
+      // Tizen AVPlay does not drive the HTML <video> element, and webOS can
+      // report it paused while the native pipeline keeps playing after an
+      // audio/subtitle track reload. While the controller still owns a playing
+      // session, that stale flag must not leave the OSD on "Play" or open the
+      // pause overlay over a playing movie.
+      if (typeof this.isTvPlaybackIntentActive === "function" && this.isTvPlaybackIntentActive()) {
+        if (this.paused) {
+          this.paused = false;
+          this.updateMediaSessionPlaybackState?.();
+          this.dismissPauseOverlay?.();
+          this.renderControlButtons?.();
+        }
+        return false;
+      }
+
+      if (typeof PlayerController.isUsingAvPlay === "function" && PlayerController.isUsingAvPlay()) {
         return false;
       }
 
@@ -195,6 +210,18 @@ export function createPlayerScreenMethods20() {
           </div>
         `;
     },
+    updateStillWatchingPromptCountdownText() {
+      const overlay = this.uiRefs?.pauseOverlay;
+      const status = overlay?.querySelector?.(".player-still-watching-status");
+      if (!status) {
+        return false;
+      }
+      const text = t("still_watching_countdown", [this.stillWatchingPromptCountdownSec], "Stopping in %1$s");
+      if (status.textContent !== text) {
+        status.textContent = text;
+      }
+      return true;
+    },
     clearStillWatchingPromptTimer() {
       if (this.stillWatchingPromptTimer) {
         clearInterval(this.stillWatchingPromptTimer);
@@ -243,7 +270,12 @@ export function createPlayerScreenMethods20() {
           return;
         }
         this.stillWatchingPromptCountdownSec = nextCountdown;
-        this.renderPauseOverlay();
+        // The prompt owns a thumbnail and two focusable buttons. Rebuilding the
+        // whole overlay every second re-decodes the image and drops the live
+        // DOM focus; only the countdown label changes on a tick.
+        if (!this.updateStillWatchingPromptCountdownText()) {
+          this.renderPauseOverlay();
+        }
       }, 1000);
     },
     async onStillWatchingContinue() {

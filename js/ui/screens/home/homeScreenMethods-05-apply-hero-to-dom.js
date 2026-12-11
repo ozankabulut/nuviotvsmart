@@ -3,6 +3,9 @@ import { registerHomeDomNodes } from "./homeDomUpdate.js";
 import { createHeroDescriptionAutoScroller } from "./heroDescriptionAutoScroll.js";
 import * as internals from "./homeScreenContext.js";
 
+const HERO_DESCRIPTION_INPUT_QUIET_MS = 1600;
+const HERO_DESCRIPTION_SCROLL_POLL_MS = 120;
+
 export function createHomeScreenMethods05() {
   const {
     getTvHeroTransitionMode,
@@ -10,7 +13,6 @@ export function createHomeScreenMethods05() {
     setLegacySidebarExpanded,
     HOME_LEGACY_HERO_BACKDROP_CROSSFADE_MS,
     HOME_MODERN_HERO_BACKDROP_CROSSFADE_MS,
-    escapeAttribute,
     escapeHtml,
     animateHeroBackdropSwap,
     animateHeroLogoSwap,
@@ -35,7 +37,10 @@ export function createHomeScreenMethods05() {
         return;
       }
 
-      const display = this.layoutMode === "modern" ? buildModernHeroPresentation(hero) : buildHeroDisplayModel(hero, this.layoutMode);
+      const display =
+        this.layoutMode === "modern"
+          ? buildModernHeroPresentation(hero, this.layoutPrefs)
+          : buildHeroDisplayModel(hero, this.layoutMode, this.layoutPrefs);
       if (!display) {
         return;
       }
@@ -62,13 +67,34 @@ export function createHomeScreenMethods05() {
             backdrop.setAttribute("alt", "");
           }
         } else if (src) {
-          backdrop.setAttribute("src", src);
-          backdrop.setAttribute("alt", "");
-          backdrop.classList.remove("placeholder");
+          if (typeof document?.createElement === "function" && backdrop.parentNode) {
+            const img = document.createElement("img");
+            img.className = "home-hero-backdrop";
+            img.setAttribute("alt", "");
+            img.setAttribute("decoding", "async");
+            img.setAttribute("fetchpriority", "high");
+            backdrop.parentNode.replaceChild(img, backdrop);
+            registerHomeDomNodes([img]);
+            animateHeroBackdropSwap(img, src, display.title || "featured", heroCrossfadeMs, {
+              transitionMode: heroTransitionMode
+            });
+          } else {
+            backdrop.setAttribute("src", src);
+            backdrop.setAttribute("alt", "");
+            backdrop.classList.remove("placeholder");
+          }
         } else {
           backdrop.removeAttribute("src");
           backdrop.classList.add("placeholder");
         }
+      }
+
+      const titleNode = heroNode.querySelector(".home-hero-title-text");
+      const titleText = String(display.title || "");
+      const hasTitleText = Boolean(titleText.trim());
+      if (titleNode) {
+        titleNode.textContent = titleText;
+        titleNode.classList.toggle("is-hidden", Boolean(display.logo) || !hasTitleText);
       }
 
       const logoNode = heroNode.querySelector(".home-hero-logo:not(.home-hero-logo-transition-ghost)");
@@ -79,27 +105,23 @@ export function createHomeScreenMethods05() {
             transitionMode: heroTransitionMode
           });
         } else if (brandNode) {
-          brandNode.insertAdjacentHTML(
-            "afterbegin",
-            `<img class="home-hero-logo home-hero-logo-transition-enter" src="${escapeAttribute(display.logo)}" alt="${escapeAttribute(display.title || "logo")}" decoding="async" fetchpriority="high" />`
-          );
-          const insertedLogo = brandNode.querySelector(".home-hero-logo");
+          const insertedLogo = document.createElement("img");
+          insertedLogo.className = "home-hero-logo";
+          insertedLogo.alt = display.title || "logo";
+          insertedLogo.decoding = "async";
+          insertedLogo.fetchPriority = "high";
+          insertedLogo.hidden = true;
+          insertedLogo.style?.setProperty?.("display", "none");
+          brandNode.insertBefore(insertedLogo, brandNode.firstChild);
           // The logo belongs to the rendered hero, unlike temporary transition
           // ghosts. Let incremental refreshes reuse or remove it.
           registerHomeDomNodes([insertedLogo]);
-          requestAnimationFrame(() => {
-            insertedLogo?.classList?.add("is-visible");
-            setTimeout(() => insertedLogo?.classList?.remove("home-hero-logo-transition-enter", "is-visible"), heroCrossfadeMs);
+          animateHeroLogoSwap(insertedLogo, display.logo, display.title || "logo", heroCrossfadeMs, {
+            transitionMode: heroTransitionMode
           });
         }
       } else if (logoNode) {
         logoNode.remove();
-      }
-
-      const titleNode = heroNode.querySelector(".home-hero-title-text");
-      if (titleNode) {
-        titleNode.textContent = display.title || "Untitled";
-        titleNode.classList.toggle("is-hidden", Boolean(display.logo));
       }
 
       if (this.layoutMode === "modern") {
@@ -170,21 +192,72 @@ export function createHomeScreenMethods05() {
       void ensureHeroMdbListRatings.call(this);
       this.applyHeroDescriptionAutoScroll();
     },
+    clearHeroDescriptionAutoScrollTimer() {
+      if (this.heroDescriptionAutoScrollDelayTimer) {
+        clearTimeout(this.heroDescriptionAutoScrollDelayTimer);
+        this.heroDescriptionAutoScrollDelayTimer = null;
+      }
+    },
+    getHeroDescriptionAutoScrollDeferMs() {
+      if (!(this.isLegacyTvRuntime?.() || this.shouldUseBoundedHomeImageHydration?.())) {
+        return 0;
+      }
+      if (this.isModernHydrationScrollActive?.()) {
+        return HERO_DESCRIPTION_SCROLL_POLL_MS;
+      }
+      const lastInputAt = Number(this.lastHomeInputAt || 0);
+      return lastInputAt > 0
+        ? Math.min(HERO_DESCRIPTION_INPUT_QUIET_MS, Math.max(0, HERO_DESCRIPTION_INPUT_QUIET_MS - (Date.now() - lastInputAt)))
+        : 0;
+    },
     applyHeroDescriptionAutoScroll() {
+      this.clearHeroDescriptionAutoScrollTimer();
+      if (this.heroDescriptionAutoScrollFrame) {
+        cancelAnimationFrame(this.heroDescriptionAutoScrollFrame);
+        this.heroDescriptionAutoScrollFrame = 0;
+      }
       const node = this.container?.querySelector(".home-hero-card .home-hero-description");
-      if (!node) {
+      if (!node || !this.layoutPrefs?.heroDescriptionAutoScrollEnabled) {
         this.heroDescriptionAutoScroller?.stop();
         return;
       }
       if (!this.heroDescriptionAutoScroller) {
         this.heroDescriptionAutoScroller = createHeroDescriptionAutoScroller({
-          isPaused: () => this.isTrailerPlaying?.() === true || this.pauseOverlayVisible === true,
+          isPaused: () =>
+            this.isTrailerPlaying?.() === true ||
+            this.pauseOverlayVisible === true ||
+            Boolean(this.isModernHydrationScrollActive?.()) ||
+            (Number(this.lastHomeInputAt || 0) > 0 && Date.now() - Number(this.lastHomeInputAt || 0) < HERO_DESCRIPTION_INPUT_QUIET_MS),
           onHoldChange: (holding) => {
             this.heroDescriptionScrollHolding = Boolean(holding);
           }
         });
       }
-      this.heroDescriptionAutoScroller.apply(node, Boolean(this.layoutPrefs?.heroDescriptionAutoScrollEnabled));
+      const scheduleApplyFrame = () => {
+        if (!this.container || !node.isConnected || !this.layoutPrefs?.heroDescriptionAutoScrollEnabled) {
+          return;
+        }
+        // Measuring here would force a synchronous layout inside the hero update.
+        // Android sizes AutoScrollingText during composition, at frame time.
+        this.heroDescriptionAutoScrollFrame = requestAnimationFrame(() => {
+          this.heroDescriptionAutoScrollFrame = 0;
+          if (!this.container || !node.isConnected) {
+            return;
+          }
+          this.heroDescriptionAutoScroller.apply(node, Boolean(this.layoutPrefs?.heroDescriptionAutoScrollEnabled));
+        });
+      };
+      const deferMs = this.getHeroDescriptionAutoScrollDeferMs();
+      if (deferMs > 0) {
+        this.heroDescriptionAutoScroller?.stop();
+        this.heroDescriptionAutoScrollDelayTimer = setTimeout(() => {
+          this.heroDescriptionAutoScrollDelayTimer = null;
+          // Re-check after the wait: another key or scroll may still be active.
+          this.applyHeroDescriptionAutoScroll();
+        }, deferMs);
+        return;
+      }
+      scheduleApplyFrame();
     },
     setSidebarExpanded(expanded) {
       const nextExpanded = Boolean(expanded);
@@ -275,9 +348,16 @@ export function createHomeScreenMethods05() {
         [rowKey]: Math.max(0, Number(node.dataset?.navCol || 0))
       };
     },
-    resolvePreferredNodeForRow(rowNodes = [], _fallbackCol = 0) {
+    resolvePreferredNodeForRow(rowNodes = [], fallbackCol = undefined) {
       if (!Array.isArray(rowNodes) || !rowNodes.length) {
         return null;
+      }
+      // Grid layout splits one catalog into several nav rows that share a row key,
+      // so vertical movement keeps the current column there. Classic and Modern
+      // rows scroll horizontally and restore their last focused item instead.
+      const currentCol = fallbackCol === undefined || fallbackCol === null ? Number.NaN : Number(fallbackCol);
+      if (this.layoutMode === "grid" && Number.isFinite(currentCol)) {
+        return rowNodes[Math.max(0, Math.min(rowNodes.length - 1, currentCol))] || rowNodes[0];
       }
       const rowKey = this.getNodeRowKey(rowNodes[0]);
       const storedIndex = rowKey ? Number(this.lastFocusedItemIndexByRowKey?.[rowKey]) : Number.NaN;
@@ -295,11 +375,17 @@ export function createHomeScreenMethods05() {
         return this.currentFocusedNode;
       }
       const focused = this.container?.querySelector(".focusable.focused") || null;
-      this.currentFocusedNode = focused;
+      this.setCurrentFocusedNode(focused);
       return focused;
     },
     setCurrentFocusedNode(node = null) {
-      this.currentFocusedNode = node instanceof HTMLElement ? node : null;
+      const next = node instanceof HTMLElement ? node : null;
+      if (this.activeCollectionFocusGifNode && this.activeCollectionFocusGifNode !== next) {
+        // Android renders the overlay from `isFocused`; every focus move has to
+        // drop the previous card's animated overlay, whatever moved the focus.
+        this.hydrateCollectionFocusGif(this.activeCollectionFocusGifNode, false);
+      }
+      this.currentFocusedNode = next;
     },
     setFocusedNode(target, { suppressDelegatedFocus = false } = {}) {
       if (this.homeHoldFocusLocked) {

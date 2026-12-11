@@ -1,4 +1,5 @@
 import * as internals from "./homeScreenContext.js";
+import { resolveContinueWatchingHeroForFocusedCard } from "./continueWatchingStability.js";
 
 export function createHomeScreenMethods06() {
   const {
@@ -35,6 +36,18 @@ export function createHomeScreenMethods06() {
         }) || null;
       const item = row?.result?.data?.items?.[Math.max(0, Number(focusState.itemIndex || 0))] || null;
       return normalizeHomeRowItem(row, item);
+    },
+    syncContinueWatchingHeroFromFocusedCard() {
+      const focused = this.getCurrentFocusedNode?.();
+      if (String(focused?.dataset?.action || "") !== "resumeProgress") {
+        return false;
+      }
+      const hero = resolveContinueWatchingHeroForFocusedCard(this.heroItem, this.continueWatchingDisplay, focused?.dataset?.itemId);
+      if (!hero) {
+        return false;
+      }
+      this.heroItem = normalizeContinueWatchingItem(hero);
+      return true;
     },
     getContinueWatchingItemFromNode(node) {
       const index = Number(node?.dataset?.cwIndex ?? -1);
@@ -213,8 +226,15 @@ export function createHomeScreenMethods06() {
         return false;
       }
       this.prepareHomeRowsForRestore(state);
+      const tracksByKey = new Map();
+      Array.from(this.container?.querySelectorAll("[data-track-row-key]") || []).forEach((track) => {
+        const key = String(track?.dataset?.trackRowKey || "");
+        if (key && !tracksByKey.has(key)) {
+          tracksByKey.set(key, track);
+        }
+      });
       Object.entries(state.trackStates || {}).forEach(([rowKey, scrollLeft]) => {
-        const track = this.container?.querySelector(`[data-track-row-key="${rowKey}"]`);
+        const track = tracksByKey.get(String(rowKey || ""));
         if (track) {
           track.scrollLeft = Number(scrollLeft || 0);
         }

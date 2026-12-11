@@ -8,6 +8,9 @@ import {
 } from "./homeRowWindow.js";
 import { chunkHomeGridCards } from "./homeScreenHelpers-14-get-home-grid-column-count.js";
 
+// Bounded TV runtimes decode the overlay after the focus frame instead of inside it.
+const MODERN_TV_COLLECTION_GIF_SETTLE_DELAY_MS = 380;
+
 export function createHomeScreenMethods18() {
   const { HOME_PERF_DEBUG, homePerfNow, logHomePerf, groupNodesByOffsetTop } = internals;
 
@@ -46,11 +49,38 @@ export function createHomeScreenMethods18() {
         focusedRowOnly: this.isLegacyTvRuntime(),
         navigationDirection: direction
       });
-      if (this.isCollectionFolderNode(current)) {
-        this.hydrateCollectionFocusGif(current, false);
+      if (this.collectionFocusGifTimer) {
+        clearTimeout(this.collectionFocusGifTimer);
+        this.collectionFocusGifTimer = null;
       }
-      if (this.isCollectionFolderNode(target)) {
-        this.hydrateCollectionFocusGif(target, true);
+      if (this.collectionFocusGifRaf && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.collectionFocusGifRaf);
+        this.collectionFocusGifRaf = 0;
+      }
+      const isCollectionTarget = this.isCollectionFolderNode(target);
+      if (isCollectionTarget) {
+        const hydrateFocusedCollection = () => {
+          this.collectionFocusGifTimer = null;
+          this.collectionFocusGifRaf = 0;
+          if (
+            this.homeDomPreserved ||
+            !target.isConnected ||
+            !target.classList?.contains?.("focused") ||
+            (typeof this.getCurrentFocusedNode === "function" && this.getCurrentFocusedNode() !== target)
+          ) {
+            return;
+          }
+          this.hydrateCollectionFocusGif(target, true);
+        };
+        const shouldDeferCollectionGif =
+          deferHomeArtworkUntilSettle && (this.isPerformanceConstrained?.() || this.shouldUseBoundedHomeImageHydration?.());
+        if (shouldDeferCollectionGif) {
+          this.collectionFocusGifTimer = setTimeout(hydrateFocusedCollection, MODERN_TV_COLLECTION_GIF_SETTLE_DELAY_MS);
+        } else if (typeof requestAnimationFrame === "function") {
+          this.collectionFocusGifRaf = requestAnimationFrame(hydrateFocusedCollection);
+        } else {
+          hydrateFocusedCollection();
+        }
       }
       this.setSidebarExpanded(this.isSidebarNode(target));
       if (this.isMainNode(target)) {
@@ -58,13 +88,36 @@ export function createHomeScreenMethods18() {
         this.rememberMainRowFocus(target);
         const shouldDeferFocusEffects = this.shouldDeferContinueWatchingFocusEffects(target, direction, inputMeta);
         const usingDelayedCameraFollow = this.scheduleModernCameraFollow(target, direction, current, scrollAdjustments, inputMeta);
+        const currentMainAnchor =
+          this.layoutMode === "modern" && (direction === "left" || direction === "right") && typeof this.getMainFocusAnchor === "function"
+            ? this.getMainFocusAnchor(current)
+            : null;
+        const targetMainAnchor = currentMainAnchor ? this.getMainFocusAnchor(target) : null;
+        const sameModernRowAnchor = Boolean(currentMainAnchor && targetMainAnchor && currentMainAnchor === targetMainAnchor);
+        const isVerticalMove = direction === "up" || direction === "down";
+        const targetNavCol = Number(target?.dataset?.navCol || 0);
+        const targetNavRowNodes = this.navModel?.rows?.[Number(target?.dataset?.navRow || 0)] || null;
+        const isVerticalAtTrackOrigin =
+          this.layoutMode === "modern" &&
+          isVerticalMove &&
+          !scrollAdjustments.horizontal &&
+          targetNavCol === 0 &&
+          Number(target?.closest?.(".home-track")?.scrollLeft || 0) <= 1;
+        // A row with a single mounted card cannot be paginated by moving right,
+        // so only skip the redundant origin fetch when another card exists.
+        const canSkipOriginPagination =
+          this.layoutMode === "modern" && isVerticalMove && targetNavCol === 0 && Number(targetNavRowNodes?.length || 0) > 1;
         if (!usingDelayedCameraFollow) {
-          this.ensureTrackHorizontalVisibility(target, direction, scrollAdjustments.horizontal);
-          if (!shouldDeferFocusEffects) {
+          if (!isVerticalAtTrackOrigin) {
+            this.ensureTrackHorizontalVisibility(target, direction, scrollAdjustments.horizontal);
+          }
+          if (!shouldDeferFocusEffects && !sameModernRowAnchor) {
             this.ensureMainVerticalVisibility(target, direction, current, scrollAdjustments.vertical);
           }
         }
-        this.scheduleModernTrackPaginationForFocus(target);
+        if (!canSkipOriginPagination) {
+          this.scheduleModernTrackPaginationForFocus(target);
+        }
         this.ensureContinueWatchingRenderAhead(target);
         if (shouldDeferFocusEffects) {
           this.cancelPendingHeroFocus();
@@ -72,11 +125,16 @@ export function createHomeScreenMethods18() {
           this.scheduleDeferredContinueWatchingFocusEffects(target);
         } else {
           this.scheduleModernHeroUpdate(target, {
-            deferUntilVerticalSettle: direction === "up" || direction === "down"
+            deferUntilVerticalSettle: deferHomeArtworkUntilSettle
           });
-          this.scheduleFocusedPosterFlow(target, {
-            deferUntilVerticalSettle: direction === "up" || direction === "down"
-          });
+          if (isCollectionTarget) {
+            this.cancelFocusedPosterFlow?.();
+            this.clearFocusedPosterFlowState?.();
+          } else {
+            this.scheduleFocusedPosterFlow(target, {
+              deferUntilVerticalSettle: deferHomeArtworkUntilSettle
+            });
+          }
         }
       } else {
         this.cancelModernCameraFollow({ stopAnimations: true });
@@ -213,7 +271,8 @@ export function createHomeScreenMethods18() {
         rows,
         tracks,
         rowSectionByKey,
-        rowNodesByRowKey
+        rowNodesByRowKey,
+        gridColumnCount: this.homeGridColumnCount
       };
       if (!this.lastMainFocus || !this.container?.contains(this.lastMainFocus) || !this.isMainNode(this.lastMainFocus)) {
         this.lastMainFocus = rows[0]?.[0] || null;

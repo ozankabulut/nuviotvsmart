@@ -28,7 +28,8 @@ test("poster settings are read once per layout, stay fresh, and preserve card ma
     escapeAttribute: String,
     buildLazyImageAttributes: (src, { defer = false } = {}) =>
       defer ? `data-src="${src}"` : `src="${src}"`,
-    getTvRuntimePerformanceProfile: () => ({ isTvRuntime: false })
+    getTvRuntimePerformanceProfile: () => ({ isTvRuntime: false }),
+    isMediaServerResumeRow: () => false
   });
   const poster = await readFile(
     new URL("../../../core/poster/customPoster.js", import.meta.url),
@@ -269,4 +270,37 @@ test("landscape artwork stays unobscured until the card trailer is revealed", as
       }
     }
   }
+});
+
+test("catalog normalization separates card and hero artwork and survives enrichment (#1999)", async () => {
+  const source = await readFile(
+    new URL("./homeScreenHelpers-08-partition-continue-watching-rows.js", import.meta.url),
+    "utf8"
+  );
+  const context = vm.createContext({
+    firstNonEmpty: (...values) => values.find(Boolean) || "",
+    prettyId: String,
+    parseRuntimeMinutes: Number,
+    resolveImdbRating: () => null
+  });
+  vm.runInContext(
+    source.slice(source.indexOf("export function normalizeCatalogItem")).replace(/^export /gm, ""),
+    context
+  );
+  const normalize = context.normalizeCatalogItem;
+
+  const backgroundOnly = normalize({ id: "a", poster: "poster.jpg", background: "hero.jpg" });
+  assert.equal(backgroundOnly.landscapePoster, "");
+  assert.equal(backgroundOnly.background, "hero.jpg");
+
+  const landscapeOnly = normalize({ id: "a", poster: "poster.jpg", landscapePoster: "wide.jpg" });
+  assert.equal(landscapeOnly.background, "wide.jpg");
+
+  const enriched = normalize({
+    ...normalize({ id: "a", poster: "poster.jpg" }),
+    background: "hero.jpg"
+  });
+  assert.equal(enriched.background, "hero.jpg");
+  assert.equal(enriched.frozenBackdropUrl, "poster.jpg");
+  assert.equal(enriched.landscapePoster, "");
 });

@@ -23,7 +23,8 @@ export function createFolderDetailScreenMethods03() {
     buildHeroDisplay,
     buildFolderHeroSeed,
     sourceType,
-    buildFolderSourceRows
+    buildFolderSourceRows,
+    I18n
   } = internals;
 
   return {
@@ -80,7 +81,8 @@ export function createFolderDetailScreenMethods03() {
 
       const rowsMarkup = sourceRows
         .map((tab, index) => {
-          const mediaTypeLabel = sourceType(tab.source || {}) === "series" ? "Series" : "Movie";
+          const resolvedSourceType = sourceType(tab.source || {});
+          const mediaTypeLabel = resolvedSourceType === "series" ? "Series" : resolvedSourceType === "tv" ? "TV" : "Movie";
           const rowTitle = tab.label !== mediaTypeLabel ? `${tab.label} - ${mediaTypeLabel}` : tab.label;
           const rowCards = (tab.items || [])
             .map((item) => customPosterForItem(item, "collections"))
@@ -126,7 +128,7 @@ export function createFolderDetailScreenMethods03() {
             ? `
               <div class="seeall-loading folder-row-loading">
                 ${renderLoadingIndicator()}
-                <span>Loading...</span>
+                <span>${escapeHtml(I18n.t("common.loading", {}, { fallback: "Loading..." }))}</span>
               </div>
             `
             : "";
@@ -179,7 +181,7 @@ export function createFolderDetailScreenMethods03() {
                   ? `
                 <div class="seeall-loading">
                   ${renderLoadingIndicator()}
-                  <span>Loading...</span>
+                  <span>${escapeHtml(I18n.t("common.loading", {}, { fallback: "Loading..." }))}</span>
                 </div>
               `
                   : ""

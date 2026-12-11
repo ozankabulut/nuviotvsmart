@@ -23,6 +23,7 @@ export function createSearchScreenMethods02() {
     getSearchDiscoverResultsPerRow,
     getSearchCatalogBatchSize,
     getSearchCatalogTimeoutMs,
+    SEARCH_ROW_PUBLISH_THROTTLE_MS,
     formatReleaseYear,
     withTimeout,
     buildRowStateKey
@@ -134,7 +135,7 @@ export function createSearchScreenMethods02() {
       this.activeSearchControllers = new Set();
       controllers?.forEach((controller) => controller.abort());
     },
-    async searchRows(query, { token = this.loadToken, onFirstResults = null } = {}) {
+    async searchRows(query, { token = this.loadToken, onRowsPublished = null } = {}) {
       const addons = await addonRepository.getInstalledAddons({ includeMediaServers: true });
       if (token !== this.loadToken) return [];
       const searchableCatalogs = buildSearchTargets(addons);
@@ -143,7 +144,8 @@ export function createSearchScreenMethods02() {
       const itemLimit = getSearchResultsPerRow();
       const responses = new Array(searchableCatalogs.length);
       let nextScheduleIndex = 0;
-      let publishedFirstResults = false;
+      let publishedRowCount = 0;
+      let publishTimer = null;
       const runCatalogSearch = async (catalog) => {
         const controller = typeof AbortController === "function" ? new AbortController() : null;
         const controllers = (this.activeSearchControllers ||= new Set());
@@ -210,14 +212,31 @@ export function createSearchScreenMethods02() {
           })
           .filter((row) => row.items.length);
 
-      const publishFirstResults = () => {
-        if (publishedFirstResults || token !== this.loadToken || typeof onFirstResults !== "function") {
+      const publishResults = () => {
+        if (publishTimer !== null) {
+          clearTimeout(publishTimer);
+          publishTimer = null;
+        }
+        if (token !== this.loadToken || typeof onRowsPublished !== "function") {
           return;
         }
         const rows = buildRows();
-        if (!rows.length) return;
-        publishedFirstResults = true;
-        onFirstResults(rows);
+        if (!rows.length || rows.length === publishedRowCount) return;
+        publishedRowCount = rows.length;
+        onRowsPublished(rows);
+      };
+
+      const schedulePublish = () => {
+        if (publishTimer !== null) return;
+        publishTimer = setTimeout(publishResults, SEARCH_ROW_PUBLISH_THROTTLE_MS);
+      };
+
+      const publishAfterCatalog = () => {
+        if (publishedRowCount === 0) {
+          publishResults();
+        } else {
+          schedulePublish();
+        }
       };
 
       const runWorker = async () => {
@@ -226,12 +245,16 @@ export function createSearchScreenMethods02() {
           nextScheduleIndex += 1;
           if (typeof index !== "number") return;
           responses[index] = await runCatalogSearch(searchableCatalogs[index]);
-          publishFirstResults();
+          publishAfterCatalog();
         }
       };
       const workerCount = Math.min(batchSize > 0 ? batchSize : searchableCatalogs.length, searchableCatalogs.length);
       await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
+      if (publishTimer !== null) {
+        clearTimeout(publishTimer);
+        publishTimer = null;
+      }
       return buildRows();
     },
     renderRows() {
@@ -270,8 +293,8 @@ export function createSearchScreenMethods02() {
           const hasEnoughForSeeAll = seeAllItems.length >= 15;
           return `
           <section class="search-results-row" data-row-key="${escapeHtml(rowKey)}">
-            <h3 class="search-results-title" dir="${contentTextDirection(row.title)}">${row.title}</h3>
-            ${row.subtitle ? `<div class="search-results-subtitle" dir="${contentTextDirection(row.subtitle)}">${row.subtitle}</div>` : ""}
+            <h3 class="search-results-title" dir="${contentTextDirection(row.title)}">${escapeHtml(row.title || "")}</h3>
+            ${row.subtitle ? `<div class="search-results-subtitle" dir="${contentTextDirection(row.subtitle)}">${escapeHtml(row.subtitle)}</div>` : ""}
             <div class="search-results-track">
               ${(row.items || [])
                 .map((item) => customPosterForItem(item, "search"))
@@ -279,9 +302,9 @@ export function createSearchScreenMethods02() {
                   (item) => `
                 <article class="search-result-card focusable"
                          data-action="openDetail"
-                         data-item-id="${item.id || ""}"
-                         data-item-type="${item.type || row.type || "movie"}"
-                         data-item-title="${item.name || "Untitled"}"
+                         data-item-id="${escapeHtml(item.id || "")}"
+                         data-item-type="${escapeHtml(item.type || row.type || "movie")}"
+                         data-item-title="${escapeHtml(item.name || "Untitled")}"
                          data-poster-src="${escapeHtml(item.poster || "")}"
                          data-backdrop-src="${escapeHtml(item.background || item.backdrop || item.landscapePoster || "")}"
                          data-addon-base-url="${escapeHtml(row.addonBaseUrl || item.addonBaseUrl || "")}"
@@ -290,11 +313,11 @@ export function createSearchScreenMethods02() {
                          data-catalog-type="${escapeHtml(row.type || item.catalogType || "")}"
                          data-row-key="${escapeHtml(rowKey)}">
                   <div class="search-result-poster-wrap">
-                    ${item.poster ? `<img class="search-result-poster" ${posterFallbackAttributes(item)} src="${item.poster}" alt="" loading="lazy" decoding="async" />` : `<div class="search-result-poster placeholder"></div>`}
+                    ${item.poster ? `<img class="search-result-poster" ${posterFallbackAttributes(item)} src="${escapeHtml(item.poster)}" alt="" loading="lazy" decoding="async" />` : `<div class="search-result-poster placeholder"></div>`}
                     ${isTitleItemWatched(item, this.watchedTitleIds) ? renderTitleWatchedBadge() : ""}
                   </div>
-                  <div class="search-result-name" dir="${contentTextDirection(item.name || "Untitled")}">${item.name || "Untitled"}</div>
-                  <div class="search-result-date">${formatReleaseYear(item)}</div>
+                  <div class="search-result-name" dir="${contentTextDirection(item.name || "Untitled")}">${escapeHtml(item.name || "Untitled")}</div>
+                  <div class="search-result-date">${escapeHtml(formatReleaseYear(item))}</div>
                 </article>
               `
                 )
@@ -304,12 +327,12 @@ export function createSearchScreenMethods02() {
                   ? `
                 <article class="search-result-card search-seeall-card focusable"
                          data-action="openCatalogSeeAll"
-                         data-addon-base-url="${row.addonBaseUrl || ""}"
-                         data-addon-id="${row.addonId || ""}"
-                         data-addon-name="${row.addonName || ""}"
-                         data-catalog-id="${row.catalogId || ""}"
-                         data-catalog-name="${row.catalogName || ""}"
-                         data-catalog-type="${row.type || "movie"}"
+                         data-addon-base-url="${escapeHtml(row.addonBaseUrl || "")}"
+                         data-addon-id="${escapeHtml(row.addonId || "")}"
+                         data-addon-name="${escapeHtml(row.addonName || "")}"
+                         data-catalog-id="${escapeHtml(row.catalogId || "")}"
+                         data-catalog-name="${escapeHtml(row.catalogName || "")}"
+                         data-catalog-type="${escapeHtml(row.type || "movie")}"
                          data-row-index="${rowIndex}"
                          data-row-key="${escapeHtml(rowKey)}">
                   <div class="search-seeall-inner">

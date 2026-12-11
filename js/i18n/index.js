@@ -281,6 +281,7 @@ const KEY_ALIASES = {
   "settings.layout.trailerTarget.title": "layout_trailer_location",
   "settings.layout.trailerTargets.expandedCard": "layout_trailer_expanded_card",
   "settings.layout.trailerTargets.heroMedia": "layout_trailer_hero_media",
+  "settings.layout.trailerTargets.heroMediaNoExpand": "layout_trailer_hero_media_no_expand",
   "settings.layout.useEpisodeThumbnailsInCw.subtitle": "layout_use_episode_thumbnails_cw_sub",
   "settings.layout.useEpisodeThumbnailsInCw.title": "layout_use_episode_thumbnails_cw",
   "settings.playback.nextEpisodeThresholdMinutes.subtitle": "autoplay_threshold_min_sub",
@@ -322,6 +323,8 @@ const KEY_ALIASES = {
   "settings.playback.groups.audioCompatibility.title": "audio_compatibility_advanced",
   "settings.playback.groups.general.subtitle": "playback_section_general_desc",
   "settings.playback.groups.general.title": "playback_section_general",
+  "settings.playback.groups.interface.subtitle": "playback_section_interface_desc",
+  "settings.playback.groups.interface.title": "playback_section_interface",
   "settings.playback.groups.stream.subtitle": "playback_section_player_desc",
   "settings.playback.groups.stream.title": "playback_section_player",
   "settings.playback.groups.subtitles.subtitle": "playback_section_subtitles_desc",
@@ -667,6 +670,8 @@ function warnMissingKey(locale, key) {
   console.warn(`Missing translation for "${key}" in locale "${locale}"`);
 }
 
+let localeInitSeq = 0;
+
 export const I18n = {
   async init(preferred = null) {
     const locale = resolvePreferredLocale(preferred);
@@ -677,17 +682,26 @@ export const I18n = {
       return await initPromise;
     }
 
+    // The newest request wins: a slower earlier load must not overwrite the
+    // locale that a later init() already switched to.
+    const seq = ++localeInitSeq;
     currentLocale = locale;
     initPromise = (async () => {
-      activeMessages = await loadLocaleMessages(locale);
-      initialized = true;
+      const loaded = await loadLocaleMessages(locale);
+      if (seq === localeInitSeq) {
+        activeMessages = loaded;
+        currentLocale = locale;
+        initialized = true;
+      }
       return currentLocale;
     })();
 
     try {
       return await initPromise;
     } finally {
-      initPromise = null;
+      if (seq === localeInitSeq) {
+        initPromise = null;
+      }
     }
   },
 

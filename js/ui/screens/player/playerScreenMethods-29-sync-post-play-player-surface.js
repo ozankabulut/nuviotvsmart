@@ -1,6 +1,6 @@
 import { LiveDurationGrowth, isLivePlayback, nextLiveDurationGrowth } from "./livePlaybackUi.js";
 import { focusWithoutScroll } from "../../navigation/focusWithoutScroll.js";
-import { CONTROLS_HIDE_TRANSITION_MS, syncHtmlSubtitleClearance } from "./subtitleOverlayClearance.js";
+import { CONTROLS_HIDE_TRANSITION_MS, OVERLAY_LAYOUT_SETTLE_MS, syncHtmlSubtitleClearance } from "./subtitleOverlayClearance.js";
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerScreenContext.js";
 
@@ -46,6 +46,12 @@ export function createPlayerScreenMethods29() {
         this.postPlayHiddenTextTrackIndexes = [];
       }
       if (Environment.isTizen() && PlayerController.isUsingAvPlay?.()) {
+        if (PlayerController.avplaySeekInFlight) {
+          // Samsung rejects other AVPlay calls until seekTo() reports back.
+          // Clear the memo so the next overlay sync retries the mute.
+          this.postPlaySubtitleOutputHidden = undefined;
+          return;
+        }
         try {
           PlayerController.getAvPlay?.()?.setSilentSubtitle?.(next ? true : PlayerController.avplaySubtitleRenderMode === "html");
         } catch (_) {
@@ -92,9 +98,19 @@ export function createPlayerScreenMethods29() {
       // While entering the mini window the opening must sit on the final rect:
       // following the still-fullscreen video plane would expose the ending
       // movie across the recommendation backdrop for the whole tween.
+      let lastBackgroundNode = null;
+      let lastPlayerWindowNode = null;
+      let lastBackgroundKey = "";
       const syncBackground = (rect) => {
         const background = this.uiRefs?.postPlay?.querySelector(".player-post-play-background");
         const playerWindow = this.uiRefs?.postPlay?.querySelector(".player-post-play-player-window");
+        const bgKey = `${mode}:${rect.x},${rect.y},${rect.width}x${rect.height}`;
+        if (background === lastBackgroundNode && playerWindow === lastPlayerWindowNode && bgKey === lastBackgroundKey) {
+          return;
+        }
+        lastBackgroundNode = background;
+        lastPlayerWindowNode = playerWindow;
+        lastBackgroundKey = bgKey;
         if (playerWindow?.style) {
           Object.assign(playerWindow.style, {
             left: `${rect.x}px`,
@@ -137,6 +153,9 @@ export function createPlayerScreenMethods29() {
 
       const currentRect = this.postPlayPlayerSurfaceRect || fullRect;
       const nativeViewport = PlayerController.getAvPlayViewportSize?.() || { width: 1920, height: 1080 };
+      // Android resizes the player surface and keeps the selected aspect mode
+      // inside it; the mini window must not force a stretched picture.
+      const avPlayDisplayMethod = this.aspectDisplayMethod || "PLAYER_DISPLAY_MODE_LETTER_BOX";
       const applyRect = (rect) => {
         this.postPlayPlayerSurfaceRect = { ...rect };
         if (usingAvPlay) {
@@ -148,7 +167,8 @@ export function createPlayerScreenMethods29() {
               width: (rect.width * nativeViewport.width) / viewportWidth,
               height: (rect.height * nativeViewport.height) / viewportHeight
             },
-            "PLAYER_DISPLAY_MODE_FULL_SCREEN"
+            avPlayDisplayMethod,
+            { honorRect: true }
           );
         } else if (video?.style) {
           // Keep the native video plane rectangular: a border-radius on the
@@ -236,14 +256,46 @@ export function createPlayerScreenMethods29() {
       }
 
       if (!this.controlsVisible || this.isExternalFrameMode()) {
-        root.style.removeProperty("--player-action-controls-open-bottom");
+        if (this.playerActionOverlayLayoutKey !== "hidden") {
+          root.style.removeProperty("--player-action-controls-open-bottom");
+          this.playerActionOverlayLayoutKey = "hidden";
+          this.playerActionOverlaySettle = null;
+        }
         this.lastActionOverlayBottomPx = null;
+        return;
+      }
+
+      // The playback tick runs this several times a second, but the controls
+      // bar only changes size when its buttons, title, focus, orientation or
+      // viewport change. Reuse the last measurement instead of forcing two
+      // layout reads on every tick, but refresh once after its transition ends.
+      const layoutKey = [
+        String(this.renderedControlSignature || ""),
+        String(this.params?.playerTitle || ""),
+        String(this.params?.playerSubtitle || ""),
+        String(this.params?.playerEpisodeTitle || ""),
+        String(this.controlFocusZone || ""),
+        this.livePlaybackLatched ? 1 : 0,
+        this.postPlayVisibleForLayout ? 1 : 0,
+        Number(globalThis.innerWidth || 0),
+        Number(globalThis.innerHeight || 0)
+      ].join("|");
+      const now = Date.now();
+      const layoutSettle = this.playerActionOverlaySettle;
+      if (layoutKey === this.playerActionOverlayLayoutKey && (!layoutSettle || layoutSettle.settled || now < layoutSettle.until)) {
         return;
       }
 
       const measuredBottom = this.measurePlayerActionOverlayOffset();
       if (!Number.isFinite(measuredBottom) || measuredBottom <= 0) {
         return;
+      }
+      const layoutChanged = layoutKey !== this.playerActionOverlayLayoutKey;
+      this.playerActionOverlayLayoutKey = layoutKey;
+      if (!layoutChanged && layoutSettle && now >= layoutSettle.until) {
+        layoutSettle.settled = true;
+      } else {
+        this.playerActionOverlaySettle = { until: now + OVERLAY_LAYOUT_SETTLE_MS, settled: false };
       }
       if (Math.abs(Number(this.lastActionOverlayBottomPx || 0) - measuredBottom) < 1) {
         return;
@@ -371,7 +423,7 @@ export function createPlayerScreenMethods29() {
       return Boolean((this.loadingVisible && !this.hasPresentedPlaybackFrame) || this.episodeAutoPlaySearching);
     },
     isBufferingSpinnerVisible() {
-      if (Environment.isWebOS() && PlayerController.isWebOsDtsAudioBuffering?.()) {
+      if ((Environment.isWebOS() && PlayerController.isWebOsDtsAudioBuffering?.()) || PlayerController.isTizenDtsAudioBuffering?.()) {
         return !this.isStartupLoadingVisible() && !this.isExternalFrameMode() && !this.isStartupErrorVisible();
       }
       if (this.seekLoading) {
@@ -389,7 +441,8 @@ export function createPlayerScreenMethods29() {
         return false;
       }
       const currentSeconds = Number(this.getPlaybackCurrentSeconds());
-      const baselineSeconds = Number(this.bufferingSpinnerBaselineSeconds);
+      const rawBaselineSeconds = this.bufferingSpinnerBaselineSeconds;
+      const baselineSeconds = rawBaselineSeconds == null ? NaN : Number(rawBaselineSeconds);
       if (Number.isFinite(currentSeconds) && Number.isFinite(baselineSeconds)) {
         if (currentSeconds > baselineSeconds + STARTUP_PLAYBACK_ADVANCE_EPSILON_SECONDS) {
           return false;
@@ -413,6 +466,8 @@ export function createPlayerScreenMethods29() {
     },
     resetLivePlaybackState() {
       this.livePlaybackLatched = false;
+      this.livePlaybackAvPlayProbeKey = null;
+      this.livePlaybackAvPlayProbeRetryAt = 0;
       this.liveDurationGrowth = new LiveDurationGrowth();
       // Keep the controller flag until the next tick: playStreamByUrl() runs
       // before the outgoing stream's final flush, which must still see whether

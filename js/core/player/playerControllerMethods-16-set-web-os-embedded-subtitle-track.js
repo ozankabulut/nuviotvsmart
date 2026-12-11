@@ -84,6 +84,29 @@ export function createPlayerControllerMethods16() {
       if (!this.video) {
         return;
       }
+      const handlePlayRejection = (error) => {
+        if (playToken !== null && playToken !== this.playRequestToken) {
+          return null;
+        }
+        if (this.isExpectedPlayInterruption(error)) {
+          return null;
+        }
+        if (typeof onRejected === "function") {
+          try {
+            const handled = onRejected(error);
+            if (handled) {
+              return null;
+            }
+          } catch (_) {
+            // Ignore rejection handler failures and continue to warning output.
+          }
+        }
+        this.isPlaying = false;
+        this.stopProgressSaving();
+        this.syncPlaybackKeepAwake?.();
+        console.warn(warningLabel, error);
+        return null;
+      };
       Promise.resolve()
         .then(() => beforePlay?.())
         .then(() => {
@@ -91,39 +114,34 @@ export function createPlayerControllerMethods16() {
             return null;
           }
           this.applyStartupAudioGateToVideo();
-          const playPromise = this.video.play();
-          return this.handleNativePlayStartedUnderStartupGate(playPromise);
-        })
-        .then((playPromise) => {
-          if (!playPromise || typeof playPromise.catch !== "function") {
-            return null;
-          }
-          return playPromise.catch((error) => {
-            if (this.isExpectedPlayInterruption(error)) {
+          if (this.currentClearKeys && this.playbackEngine === "dash.js" && typeof this.dashInstance?.play === "function") {
+            // An early video.play() while dash.js is still wiring the live MSE
+            // leaves its scheduler stuck (bufferStalled after the first buffer).
+            // The player API starts live DASH correctly.
+            try {
+              this.dashInstance.play();
               return null;
+            } catch (_) {
+              // Fall back to the element below.
             }
-            if (typeof onRejected === "function") {
-              try {
-                const handled = onRejected(error);
-                if (handled) {
-                  return null;
-                }
-              } catch (_) {
-                // Ignore rejection handler failures and continue to warning output.
-              }
-            }
-            this.isPlaying = false;
-            this.stopProgressSaving();
-            console.warn(warningLabel, error);
-            return null;
-          });
+          }
+          const playPromise = this.video.play();
+          const handledPromise = this.handleNativePlayStartedUnderStartupGate(playPromise);
+          if (handledPromise && typeof handledPromise.catch === "function") {
+            return handledPromise.catch(handlePlayRejection);
+          }
+          return null;
         })
         .catch((error) => {
+          if (playToken !== null && playToken !== this.playRequestToken) {
+            return;
+          }
           if (this.isExpectedPlayInterruption(error)) {
             return;
           }
           this.isPlaying = false;
           this.stopProgressSaving();
+          this.syncPlaybackKeepAwake?.();
           console.warn(warningLabel, error);
         });
     },
@@ -185,13 +203,13 @@ export function createPlayerControllerMethods16() {
         if (this.isLivePlaybackItemType() && this.playbackSessionActive && !(Platform.isVidaa() && document.visibilityState === "hidden")) {
           this.isPlaying = true;
           this.resume();
-          this.syncWebOsPlaybackKeepAwake();
+          this.syncPlaybackKeepAwake();
           return;
         }
         this.isPlaying = false;
         this.stopProgressSaving();
         this.cancelProgressSyncAfterSeek();
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         const context = this.createProgressContext();
         const durationMs = Math.floor(this.getDurationSeconds() * 1000);
         const positionMs = Math.floor(this.getCurrentTimeSeconds() * 1000);
@@ -204,7 +222,7 @@ export function createPlayerControllerMethods16() {
         this.isPlaying = false;
         this.stopProgressSaving();
         this.cancelProgressSyncAfterSeek();
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         const customErrorCode = Number(e?.detail?.mediaErrorCode || 0);
         const nativeErrorCode = Number(this.video?.error?.code || 0);
         const mediaErrorCode = customErrorCode || nativeErrorCode || this.getLastPlaybackErrorCode();
@@ -283,6 +301,9 @@ export function createPlayerControllerMethods16() {
         this.visibilityFlushHandler = () => {
           if (document.visibilityState === "hidden") {
             this.lifecycleFlushHandler?.();
+          }
+          if (Platform.isTizen()) {
+            this.syncTizenPlaybackKeepAwake?.();
           }
         };
         window.addEventListener("pagehide", this.lifecycleFlushHandler);

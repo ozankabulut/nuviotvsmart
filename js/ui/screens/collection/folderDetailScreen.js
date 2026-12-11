@@ -33,6 +33,7 @@ import {
   renderTitleWatchedBadge
 } from "../../components/watchedTitleBadge.js";
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
+import { I18n } from "../../../i18n/index.js";
 import { createFolderDetailScreenMethods01 } from "./folderDetailScreenMethods-01-get-route-state-key.js";
 import { createFolderDetailScreenMethods02 } from "./folderDetailScreenMethods-02-load-tab.js";
 import { createFolderDetailScreenMethods03 } from "./folderDetailScreenMethods-03-render.js";
@@ -73,7 +74,8 @@ export {
   buildWatchedTitleIdSet,
   isTitleItemWatched,
   renderTitleWatchedBadge,
-  renderLoadingIndicator
+  renderLoadingIndicator,
+  I18n
 };
 export * from "./folderDetailScreenHelpers-01-tmdb-api-url.js";
 export * from "./folderDetailScreenHelpers-02-build-fallback-streaming-sources.js";
@@ -81,6 +83,34 @@ export * from "./folderDetailScreenHelpers-03-set-tmdb-discover-param.js";
 export * from "./folderDetailScreenHelpers-04-map-trakt-entity.js";
 
 export const FolderDetailScreen = {
+  mountedHomeTrailerLayers: new Set(),
+  homeTrailerLayerCleanupTimers: new WeakMap(),
+  homeTrailerLayerHideTimers: new WeakMap(),
+  homeTrailerFrameCleanup: new WeakMap(),
+  _trackScrollHandlers: new Map(),
+  activeScrollAnimationContainers: new Set(),
+  boundHomeFocusInHandler: null,
+  boundHomeClickHandler: null,
+  boundHomeMouseDownHandler: null,
+  boundHomeMouseUpHandler: null,
+  boundHomeMouseOutHandler: null,
+  boundHomeMouseOverHandler: null,
+  boundHomeWheelHandler: null,
+  boundHomeEventContainer: null,
+  boundHomeViewportScrollHandler: null,
+  boundHomeViewport: null,
+  homeRowWindow: null,
+  homeRowWindowRoot: null,
+  _homeHoldDialog: null,
+  continueWatchingMenu: null,
+  posterHoldMenu: null,
+  posterListPicker: null,
+  pendingContinueWatchingHoldTimer: null,
+  pendingContinueWatchingHoldTarget: null,
+  pendingContinueWatchingEnterTimer: null,
+  pendingContinueWatchingEnterTarget: null,
+  suppressHoldMenuEnterUntilKeyUp: false,
+  sidebarExpanded: false,
   ...createFolderDetailScreenMethods01(),
   ...createFolderDetailScreenMethods02(),
   ...createFolderDetailScreenMethods03(),

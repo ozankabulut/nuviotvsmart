@@ -3,6 +3,74 @@
 
 var SERVICE_TAG = "[Nuvio Tizen EngineFS]";
 var started = false;
+var trackedHttpServers = [];
+
+function isLoopbackAddress(value) {
+  var address = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (!address) return false;
+  address = address.split("%", 1)[0];
+  if (address === "::1" || address === "0:0:0:0:0:0:0:1") return true;
+  address = address.replace(/^::ffff:/, "");
+  return /^127(?:\.\d{1,3}){3}$/.test(address);
+}
+
+function isLoopbackRequest(request) {
+  var socket = request && (request.socket || request.connection);
+  return isLoopbackAddress(socket && socket.remoteAddress);
+}
+
+function wrapTizenLoopbackListener(listener) {
+  if (typeof listener !== "function" || listener.__nuvioLoopbackWrapped) {
+    return listener;
+  }
+  var wrapped = function (request, response) {
+    if (!isLoopbackRequest(request)) {
+      if (response && !response.headersSent) {
+        response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+      }
+      if (response) {
+        response.end("Loopback clients only");
+      }
+      return;
+    }
+    return listener.apply(this, arguments);
+  };
+  wrapped.__nuvioLoopbackWrapped = true;
+  return wrapped;
+}
+
+function installTizenLoopbackHttpGuard() {
+  var http = require("http");
+  var originalCreateServer = http.createServer;
+  http.createServer = function () {
+    var args = Array.prototype.slice.call(arguments);
+    if (typeof args[0] === "function") {
+      args[0] = wrapTizenLoopbackListener(args[0]);
+    } else if (typeof args[1] === "function") {
+      args[1] = wrapTizenLoopbackListener(args[1]);
+    }
+    var server = originalCreateServer.apply(http, args);
+    trackedHttpServers.push(server);
+    ["on", "addListener", "once", "prependListener"].forEach(function (methodName) {
+      if (typeof server[methodName] !== "function") {
+        return;
+      }
+      var original = server[methodName];
+      server[methodName] = function (eventName, listener) {
+        if (eventName === "request" && typeof listener === "function") {
+          return original.call(this, eventName, wrapTizenLoopbackListener(listener));
+        }
+        return original.apply(this, arguments);
+      };
+    });
+    return server;
+  };
+  return function restore() {
+    http.createServer = originalCreateServer;
+  };
+}
 
 function warn() {
   var args = Array.prototype.slice.call(arguments);
@@ -30,7 +98,9 @@ function patchTizenMediaRuntimeCode(code, filename) {
     return source;
   }
   source = require("./runtime/enginefs-cache-routes-patch.cjs")(source);
-  source = require("./runtime/enginefs-tracks-reader-patch.cjs")(source);
+  source = require("./runtime/enginefs-tracks-reader-patch.cjs")(source, {
+    legacyTrustedCa: true
+  });
 
   // The router decodes the path and then the query options. Child URLs need
   // the same two encoding layers as the original app-side URL. At this point
@@ -226,28 +296,56 @@ function startEngineFsRuntime() {
   configureRuntimeEnv();
   started = true;
   require("./runtime/node-runtime-compat.cjs")({ Buffer: Buffer, stream: require("stream") });
-  loadTizenMediaRuntime();
+  var restoreHttpGuard = installTizenLoopbackHttpGuard();
+  try {
+    loadTizenMediaRuntime();
+  } finally {
+    restoreHttpGuard();
+    // AVPlay can expose text tracks without rendering them. Keep the fallback
+    // extractors (and the DTS/TrueHD audio conversion) beside the existing
+    // runtime so Tizen 4+ devices with the packaged web service can use them.
+    // They do not depend on the media runtime: on a UE50RU7400 (Node 4.4.3)
+    // the runtime throws ENOENT creating its downloads folder after 2710 is
+    // already listening, which used to leave this server unstarted.
+    require("./runtime/tx3g-subtitle-service.cjs").start();
+    diagnostic("subtitle service start requested", { port: process.env.PORT });
+  }
   diagnostic("EngineFS runtime module loaded", { port: process.env.PORT });
-  // AVPlay can expose text tracks without rendering them. Keep the fallback
-  // extractors beside the existing runtime so Tizen 4+ devices with the
-  // packaged web service can render supported timed text through the app HTML
-  // overlay. Devices that cannot start the service retain native fallback.
-  require("./runtime/tx3g-subtitle-service.cjs").start();
-  diagnostic("subtitle service start requested", { port: process.env.PORT });
 }
 
-function requestRemoveAll() {
+// Closing the listener before /removeAll completes makes the request fail, so
+// keep the runtime alive until the cache cleanup answered or gave up.
+function requestRemoveAll(onDone) {
+  var done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    if (typeof onDone === "function") onDone();
+  }
   try {
     var http = require("http");
     var port = Number(process.env.PORT || 2710) || 2710;
     http
       .get("http://127.0.0.1:" + port + "/removeAll", function (response) {
         response.resume();
+        response.on("end", finish);
+        response.on("aborted", finish);
+        response.on("error", finish);
       })
-      .on("error", function () {});
+      .on("error", finish);
   } catch (_) {
-    // Service shutdown cleanup is best-effort.
+    finish();
   }
+}
+
+function closeTrackedHttpServers() {
+  trackedHttpServers.splice(0).forEach(function (server) {
+    try {
+      if (server && typeof server.close === "function") {
+        server.close();
+      }
+    } catch (_) {}
+  });
 }
 
 module.exports.onStart = function () {
@@ -263,10 +361,11 @@ module.exports.onStart = function () {
 
 function stopEngineFsRuntime() {
   diagnostic("onExit", { service: "EngineFsService", port: process.env.PORT || "2710" });
+  started = false;
   try {
     require("./runtime/tx3g-subtitle-service.cjs").stop();
   } catch (_) {}
-  requestRemoveAll();
+  requestRemoveAll(closeTrackedHttpServers);
 }
 
 // onExit is the documented Tizen Web Service lifecycle callback. Keep onStop

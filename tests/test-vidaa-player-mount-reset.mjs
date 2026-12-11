@@ -13,7 +13,9 @@ const state = {
   vidaaUserPickedSource: true,
   vidaaBufferGapArm: { until: Infinity, maxGapSeconds: 20 },
   vidaaAudioCheckDoneUrl: "https://example.com/old.mkv",
-  vidaaAudioProbe: { url: "https://example.com/old.mkv", audioTrackCount: 1, codecIds: ["A_DTS"] }
+  vidaaAudioProbe: { url: "https://example.com/old.mkv", audioTrackCount: 1, codecIds: ["A_DTS"] },
+  // Upstream 1.5.x reads the platform's aspect modes during initialization.
+  aspectModes: []
 };
 // Methods called during initialization are no-ops here.
 const screen = new Proxy(state, {

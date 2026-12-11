@@ -7,6 +7,9 @@ export function createPlayerControllerMethods10() {
 
   return {
     seekAvPlayTo(targetMs, { emitEvents = true } = {}) {
+      if (this.prepareTizenDtsAudioSeek?.(targetMs)) {
+        return true;
+      }
       if (!this.isUsingAvPlay() || this.avplaySeekInFlight) {
         return false;
       }
@@ -78,6 +81,12 @@ export function createPlayerControllerMethods10() {
         this.clearAvPlaySeekTimeout();
 
         this.avplaySeekInFlight = false;
+        // Apply the display rect that was held back while seekTo() was
+        // pending (for example the post-play mini window).
+        if (this.avplayDisplayRectDeferred) {
+          this.avplayDisplayRectDeferred = false;
+          this.reapplyTizenAvPlayDisplayRect();
+        }
         // Record every completed native seek, including failed ones. Failed
         // seeks do not emit "seeked", so the player UI uses this marker to stop
         // waiting for a seek that Samsung has already finished.
@@ -208,7 +217,7 @@ export function createPlayerControllerMethods10() {
         this.teardownAvPlay();
         this.playbackEngine = "none";
         this.isPlaying = false;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         this.lastPlaybackErrorCode = this.mapAvPlayErrorToMediaCode("timeout");
         this.emitVideoEvent("error", {
           playbackEngine: failedPlaybackEngine,
@@ -264,6 +273,12 @@ export function createPlayerControllerMethods10() {
           return false;
         }
         if (exact && Platform.isWebOS() && this.playbackEngine === "native-file" && !this.webOsDtsAudioState) {
+          // A previous party seek is still decoding to its exact target (2.5-8 s
+          // on this pipeline). Restarting here cancels it and the party chases the
+          // keyframe forever (measured: a new seek every ~5 s, never converging).
+          if (typeof this.isWebOsExactSeekInFlight === "function" && this.isWebOsExactSeekInFlight()) {
+            return false;
+          }
           return this.seekWebOsExactly(seconds, { paused });
         }
         this.cancelWebOsExactSeek();

@@ -83,6 +83,8 @@ export function createPlayerVideoEventHandlers(video, isTizenAvPlayPlayback) {
     if (this.isStartupErrorVisible()) {
       return;
     }
+    const mountToken = this.playerMountToken;
+    const errorPlaybackUrl = this.activePlaybackUrl;
     this.seekLoading = false;
     this.bufferingActive = false;
     this.seekLoadingBaselineSeconds = null;
@@ -186,6 +188,9 @@ export function createPlayerVideoEventHandlers(video, isTizenAvPlayPlayback) {
     if (!this.hasPresentedPlaybackFrame && (mediaErrorCode === 2 || mediaErrorCode === 3 || mediaErrorCode === 4)) {
       if (currentEngineFsState) {
         const stats = await this.fetchCurrentEngineFsStats({ timeoutMs: 2500 });
+        if (!this.playerRouteActive || this.playerMountToken !== mountToken || this.activePlaybackUrl !== errorPlaybackUrl) {
+          return;
+        }
         if (this.shouldRetryEngineFsStartupError(stats)) {
           this.scheduleEngineFsStartupRetry({ mediaErrorCode, stats });
           return;
@@ -216,6 +221,25 @@ export function createPlayerVideoEventHandlers(video, isTizenAvPlayPlayback) {
       }
 
       if (!currentEngineFsState && this.retryTizenAvPlayThroughLocalProxy?.()) {
+        return;
+      }
+
+      // webOS 6 refuses an MKV that declares FLAC or Opus audio (#2085).
+      if (
+        !currentEngineFsState &&
+        mediaErrorCode === 4 &&
+        this.isCurrentSourceLikelyMkv(this.activePlaybackUrl, currentSourceCandidate) &&
+        (await PlayerController.startWebOsCompatibleAudioPlayback?.())
+      ) {
+        if (!this.playerRouteActive || this.playerMountToken !== mountToken || this.activePlaybackUrl !== errorPlaybackUrl) {
+          return;
+        }
+        this.lastPlaybackErrorAt = 0;
+        this.loadingVisible = true;
+        this.updateLoadingVisibility();
+        // The hidden tracks stay listed, as unsupported, like DTS without conversion.
+        this.embeddedAudioTracks = this.normalizeEmbeddedAudioTracks(this.embeddedAudioTracks.map((track) => track.raw));
+        this.refreshTrackDialogs();
         return;
       }
 

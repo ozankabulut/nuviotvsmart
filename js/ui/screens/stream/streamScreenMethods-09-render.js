@@ -27,12 +27,21 @@ export function createStreamScreenMethods09() {
       // New earlier sources replace the initial first result. Once the user
       // navigates (or returns from playback), retain the selected identity.
       const holdFirstResult = this.focusState?.zone === "card" && previousFocusedIndex === 0 && !this.streamUserMovedFocus;
+      // The eager (non-virtualized) list keeps the streams of its last render,
+      // so a late source sorted above the focused card cannot shift focus onto
+      // a different stream.
+      const previousFocusStreams = !previousVirtualModel && this.focusState?.zone === "card" ? this.renderedStreamFocusStreams : null;
+      const previousFocusKeys = previousVirtualModel
+        ? previousVirtualModel.keys
+        : previousFocusStreams?.length
+          ? this.getStreamVirtualKeys(previousFocusStreams)
+          : null;
       const previousFocusedKey =
-        previousVirtualModel &&
+        Array.isArray(previousFocusKeys) &&
         Number.isInteger(previousFocusedIndex) &&
         previousFocusedIndex >= 0 &&
-        previousFocusedIndex < previousVirtualModel.keys.length
-          ? previousVirtualModel.keys[previousFocusedIndex]
+        previousFocusedIndex < previousFocusKeys.length
+          ? previousFocusKeys[previousFocusedIndex]
           : "";
       if (previousVirtualModel && !holdFirstResult && !this.streamVirtualFocusReset && Number(this.listScrollTop || 0) > 0) {
         const previousAnchorIndex = findStreamVirtualIndex(previousVirtualModel.offsets, Number(this.listScrollTop || 0));
@@ -50,6 +59,7 @@ export function createStreamScreenMethods09() {
       this._filteredStreamsCache = null;
       const { isSeries, title, subtitle, episodeLabel, detailLine, resumeLabel } = this.getHeaderMeta();
       const backdrop = this.getBackdropUrl();
+      const safeBackdrop = backdrop ? escapeHtml(String(backdrop).replace(/'/g, "%27")) : "";
       const logo = this.params?.logo || "";
       const shellStableClass = this.hasRenderedStreamRouteShell ? " stable" : "";
       const chips = this.buildSourceChipMarkup();
@@ -67,7 +77,7 @@ export function createStreamScreenMethods09() {
       // cards interactive while their images warm in the background; the card
       // renderer already has a text fallback for a missing logo.
       const virtualizedStreamList = Boolean(this.shouldUseStreamVirtualization(allStreams) && filtered.length);
-      if (virtualizedStreamList && previousFocusedKey && !holdFirstResult && !this.streamVirtualFocusReset) {
+      if (filtered.length && previousFocusedKey && !holdFirstResult && !this.streamVirtualFocusReset) {
         const nextKeys = this.getStreamVirtualKeys(filtered);
         const nextFocusedIndex = nextKeys.indexOf(previousFocusedKey);
         if (nextFocusedIndex >= 0) {
@@ -133,7 +143,7 @@ export function createStreamScreenMethods09() {
             <div class="stream-route-content">
               <section class="stream-route-left">
                 <div class="stream-route-left-inner">
-                  ${logo ? `<img src="${logo}" class="stream-route-logo" alt="${escapeHtml(title)}" />` : `<h1 class="stream-route-title" dir="${contentTextDirection(title)}">${escapeHtml(title)}</h1>`}
+                  ${logo ? `<img src="${escapeHtml(logo)}" class="stream-route-logo" alt="${escapeHtml(title)}" />` : `<h1 class="stream-route-title" dir="${contentTextDirection(title)}">${escapeHtml(title)}</h1>`}
                   ${episodeLabel ? `<div class="stream-route-episode-code" dir="${contentTextDirection(episodeLabel)}">${escapeHtml(episodeLabel)}</div>` : ""}
                   ${subtitle ? `<div class="stream-route-subtitle" dir="${contentTextDirection(subtitle)}">${escapeHtml(subtitle)}</div>` : ""}
                   ${detailLine ? `<div class="stream-route-detail-line${isSeries ? "" : " is-info"}" dir="${contentTextDirection(detailLine)}">${escapeHtml(detailLine)}</div>` : !isSeries && subtitle ? `<div class="stream-route-detail-line" dir="${contentTextDirection(subtitle)}">${escapeHtml(subtitle)}</div>` : ""}
@@ -156,7 +166,7 @@ export function createStreamScreenMethods09() {
 
       const nextMarkup = `
           <div class="stream-route-shell${shellStableClass}${hasPendingForAllSources ? " is-loading" : ""}">
-            <div class="stream-route-backdrop"${backdrop ? ` style="background-image:url('${String(backdrop).replace(/'/g, "%27")}')"` : ""}></div>
+            <div class="stream-route-backdrop"${safeBackdrop ? ` style="background-image:url('${safeBackdrop}')"` : ""}></div>
             <div class="stream-route-backdrop-dim"></div>
             <div class="stream-route-left-gradient"></div>
             <div class="stream-route-right-gradient"></div>
@@ -183,6 +193,7 @@ export function createStreamScreenMethods09() {
         this.focusedElement = null;
       }
 
+      this.renderedStreamFocusStreams = filtered;
       this.renderedStreamListStable = stableStreamList;
       this.renderedStreamListStreams = this.streams;
       this.renderedStreamListSourceChips = this.sourceChips;

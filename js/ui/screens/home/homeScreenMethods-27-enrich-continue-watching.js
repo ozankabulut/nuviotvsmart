@@ -1,5 +1,17 @@
 import { resolveContinueWatchingEpisodeRating } from "./continueWatchingEpisodeRating.js";
+import {
+  dedupeContinueWatchingInProgress,
+  isServerContentId,
+  resolveContinueWatchingSeriesContentId
+} from "./continueWatchingSeriesIdentity.js";
 import * as internals from "./homeScreenContext.js";
+
+function continueWatchingHeroEpisodeKey(hero = {}) {
+  const id = String(hero?.contentId || hero?.id || "").trim();
+  const season = hero?.season == null ? "" : String(Number(hero.season));
+  const episode = hero?.episode == null ? "" : String(Number(hero.episode));
+  return id ? `${id}|${season}|${episode}` : "";
+}
 
 export function createHomeScreenMethods27() {
   const {
@@ -26,13 +38,29 @@ export function createHomeScreenMethods27() {
     isCloudContinueWatchingItem,
     needsContinueWatchingMetadataRefresh,
     applyCachedContinueWatchingEnrichment,
-    saveContinueWatchingEnrichment
+    saveContinueWatchingEnrichments
   } = internals;
 
   return {
     async enrichContinueWatching(items = [], options = {}) {
-      const [inProgressItems, nextUpItems] = await Promise.all([
-        mapWithConcurrency(items || [], CW_MAX_ENRICHMENT_CONCURRENCY, async (item) => {
+      const shouldContinue = typeof options?.shouldContinue === "function" ? options.shouldContinue : null;
+      const pendingEnrichmentSaves = [];
+      const allItems = Array.isArray(items) ? items : [];
+      // Only the cards the row mounts on first paint need the cold-start
+      // lookup burst; the rest stay visible from local progress and cache.
+      const progressiveRendering = String(this.layoutPrefs?.continueWatchingSortMode || "") !== "split_upcoming";
+      const enrichLimit =
+        this.isPerformanceConstrained?.() === true && progressiveRendering
+          ? Math.max(1, Number(this.getContinueWatchingRenderBatchSize?.() || 18))
+          : allItems.length;
+      const itemsToEnrich = allItems.slice(0, enrichLimit);
+      const cachedOverflowItems = allItems.slice(enrichLimit).map((item) => applyCachedContinueWatchingEnrichment(item));
+      const [enrichedInProgressItems, nextUpItems] = await Promise.all([
+        mapWithConcurrency(itemsToEnrich, CW_MAX_ENRICHMENT_CONCURRENCY, async (item) => {
+          // A superseded Home load must not keep enriching or writing cache entries.
+          if (shouldContinue && !shouldContinue()) {
+            return item;
+          }
           if (isCloudContinueWatchingItem(item)) {
             return {
               ...item,
@@ -42,10 +70,14 @@ export function createHomeScreenMethods27() {
             };
           }
           const cachedItem = applyCachedContinueWatchingEnrichment(item);
-          const needsEpisodeRating =
+          // An episode id stored as a series content id can only be resolved by
+          // the media server, so check each server series once before trusting
+          // its cached enrichment.
+          const needsServerSeriesIdentity =
             isSeriesTypeForContinueWatching(cachedItem.contentType || cachedItem.type) &&
-            !Object.prototype.hasOwnProperty.call(cachedItem, "episodeImdbRating");
-          if (!options?.forceRefreshMetadata && !needsEpisodeRating && !needsContinueWatchingMetadataRefresh([cachedItem])) {
+            isServerContentId(cachedItem.contentId) &&
+            cachedItem.serverSeriesIdentityChecked !== true;
+          if (!options?.forceRefreshMetadata && !needsServerSeriesIdentity && !needsContinueWatchingMetadataRefresh([cachedItem])) {
             return cachedItem;
           }
           try {
@@ -54,6 +86,7 @@ export function createHomeScreenMethods27() {
               (await this.fetchMetaForContinueWatching(item.contentType || "movie", item.contentId, options?.metaTimeoutMs || 1800, [
                 item.imdbId
               ]));
+            const resolvedMeta = Boolean(meta);
             if (!meta) {
               meta = {
                 id: item.contentId,
@@ -63,15 +96,22 @@ export function createHomeScreenMethods27() {
             }
             if (meta) {
               const enrichedMeta = await this.enrichContinueWatchingMetaWithTmdb(meta, item);
+              const contentId = resolveContinueWatchingSeriesContentId(item.contentId, enrichedMeta);
               const episodeEntry = findEpisodeEntry(enrichedMeta.videos, item.season, item.episode);
               const runtimeMinutes = parseRuntimeMinutes(
                 episodeEntry?.runtimeMinutes ?? enrichedMeta.episodeRuntime ?? enrichedMeta.runtimeMinutes ?? enrichedMeta.runtime ?? 0
               );
-              const episodeImdbRating = isSeriesTypeForContinueWatching(item.contentType || item.type)
-                ? await resolveContinueWatchingEpisodeRating(item, episodeEntry?.imdbRating ?? item.episodeImdbRating)
-                : null;
+              // Episode IMDb ratings are only shown in the Hero; keep inline/cached
+              // addon ratings here and resolve external episode ratings on demand
+              // when a Continue Watching series card is focused for the Hero.
+              const rawInlineEpisodeRating = isSeriesTypeForContinueWatching(item.contentType || item.type)
+                ? Number(episodeEntry?.imdbRating ?? item.episodeImdbRating ?? cachedItem.episodeImdbRating)
+                : NaN;
+              const episodeImdbRating =
+                Number.isFinite(rawInlineEpisodeRating) && rawInlineEpisodeRating > 0 ? rawInlineEpisodeRating : null;
               const enriched = {
                 ...item,
+                contentId,
                 title: enrichedMeta.name || prettyId(item.contentId),
                 landscapePoster:
                   enrichedMeta.landscapePoster || enrichedMeta.thumbnail || enrichedMeta.backdrop || enrichedMeta.background || null,
@@ -104,9 +144,11 @@ export function createHomeScreenMethods27() {
                   item.episodeDescription,
                   item.episode_description
                 ),
-                continueWatchingMetaResolved: true
+                continueWatchingMetaResolved: true,
+                serverSeriesIdentityChecked:
+                  resolvedMeta && isServerContentId(item.contentId) ? true : cachedItem.serverSeriesIdentityChecked === true
               };
-              saveContinueWatchingEnrichment(enriched);
+              pendingEnrichmentSaves.push(enriched);
               return enriched;
             }
           } catch (error) {
@@ -133,14 +175,24 @@ export function createHomeScreenMethods27() {
             episodeTitle: firstNonEmpty(cachedItem.episodeTitle, cachedItem.subtitle)
           };
         }),
-        this.buildNextUpItems({
-          allProgress: options?.allProgress || [],
-          inProgressItems: items || [],
-          nextUpProgressCandidates: options?.nextUpProgressCandidates || [],
-          watchedItems: options?.watchedItems || []
-        })
+        (async () => {
+          if (shouldContinue && !shouldContinue()) {
+            return [];
+          }
+          return this.buildNextUpItems({
+            allProgress: options?.allProgress || [],
+            inProgressItems: allItems,
+            nextUpProgressCandidates: options?.nextUpProgressCandidates || [],
+            watchedItems: options?.watchedItems || []
+          });
+        })()
       ]);
 
+      if (pendingEnrichmentSaves.length && (!shouldContinue || shouldContinue())) {
+        saveContinueWatchingEnrichments(pendingEnrichmentSaves);
+      }
+
+      const inProgressItems = dedupeContinueWatchingInProgress([...enrichedInProgressItems, ...cachedOverflowItems]);
       const inProgressSeriesIds = new Set(
         inProgressItems
           .filter((item) => isSeriesTypeForContinueWatching(item?.contentType || item?.type))
@@ -154,6 +206,84 @@ export function createHomeScreenMethods27() {
       ];
 
       return sortContinueWatchingItemsForDisplay(combinedItems, this.layoutPrefs?.continueWatchingSortMode).slice(0, CW_MAX_VISIBLE_ITEMS);
+    },
+    ensureContinueWatchingHeroEpisodeRating(hero = this.heroItem) {
+      if (!hero || hero.heroSource !== "continueWatching") {
+        return Promise.resolve(null);
+      }
+      const itemType = hero.contentType || hero.type || hero.apiType;
+      if (!isSeriesTypeForContinueWatching(itemType)) {
+        return Promise.resolve(null);
+      }
+      const season = hero.season == null ? null : Number(hero.season);
+      const episode = hero.episode == null ? null : Number(hero.episode);
+      if (season == null || !Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode <= 0) {
+        return Promise.resolve(null);
+      }
+      const existingRating = Number(hero.episodeImdbRating);
+      if (Number.isFinite(existingRating) && existingRating > 0) {
+        return Promise.resolve(existingRating);
+      }
+      const key = continueWatchingHeroEpisodeKey(hero);
+      if (!key || typeof resolveContinueWatchingEpisodeRating !== "function") {
+        return Promise.resolve(null);
+      }
+      const loadToken = this.homeLoadToken;
+      if (this._cwHeroEpisodeRatingLoadToken !== loadToken) {
+        this._cwHeroEpisodeRatingLoadToken = loadToken;
+        this._cwHeroEpisodeRatingResolved = new Map();
+        this._cwHeroEpisodeRatingInFlight = new Map();
+      }
+      const cacheKey = key;
+      if (this._cwHeroEpisodeRatingResolved.has(cacheKey)) {
+        return Promise.resolve(this._cwHeroEpisodeRatingResolved.get(cacheKey));
+      }
+      if (this._cwHeroEpisodeRatingInFlight.has(cacheKey)) {
+        return this._cwHeroEpisodeRatingInFlight.get(cacheKey);
+      }
+      const lookupPromise = Promise.resolve()
+        // shortcut: no add-on episode list here, so a series the add-on splits into
+        // other seasons than the provider keeps its inline rating; pass meta.videos
+        // if the Hero ever needs the provider numbering aligned (episodeRatingsAlignment).
+        .then(() => resolveContinueWatchingEpisodeRating(hero, hero.episodeImdbRating ?? null, []))
+        .then((rating) => {
+          const numeric = Number(rating);
+          const resolvedRating = Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+          this._cwHeroEpisodeRatingResolved.set(cacheKey, resolvedRating);
+          if (resolvedRating == null) {
+            return null;
+          }
+          const isStillHome = typeof Router?.getCurrent !== "function" || Router.getCurrent() === "home";
+          if (!isStillHome || this.homeLoadToken !== loadToken) {
+            return resolvedRating;
+          }
+          if (Array.isArray(this.continueWatchingDisplay)) {
+            let updatedEntry = null;
+            this.continueWatchingDisplay = this.continueWatchingDisplay.map((entry) => {
+              if (continueWatchingHeroEpisodeKey(entry) !== key) {
+                return entry;
+              }
+              updatedEntry = { ...entry, episodeImdbRating: resolvedRating };
+              return updatedEntry;
+            });
+            if (updatedEntry && typeof saveContinueWatchingEnrichments === "function") {
+              saveContinueWatchingEnrichments([updatedEntry]);
+            }
+          }
+          if (continueWatchingHeroEpisodeKey(this.heroItem) === key && Number(this.heroItem?.episodeImdbRating) !== resolvedRating) {
+            this.heroItem = { ...this.heroItem, episodeImdbRating: resolvedRating };
+            this.applyHeroToDom?.();
+          }
+          return resolvedRating;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (this._cwHeroEpisodeRatingInFlight.get(cacheKey) === lookupPromise) {
+            this._cwHeroEpisodeRatingInFlight.delete(cacheKey);
+          }
+        });
+      this._cwHeroEpisodeRatingInFlight.set(cacheKey, lookupPromise);
+      return lookupPromise;
     },
     pickHeroItem(rows) {
       for (const row of rows) {
@@ -212,7 +342,8 @@ export function createHomeScreenMethods27() {
           TmdbMetadataService.fetchEnrichment({
             tmdbId,
             contentType: hero.type,
-            language: settings.language
+            language: settings.language,
+            includeCredits: false
           }),
           2400,
           null
@@ -250,16 +381,19 @@ export function createHomeScreenMethods27() {
         return;
       }
       this.rememberReturnFocusForNode(node);
+      const itemType = node.dataset.itemType || node.dataset.catalogType || "movie";
+      const trailerHandoff = this.getTrailerHandoffForNode(node, { itemId, itemType });
       Router.navigate("detail", {
         itemId,
-        itemType: node.dataset.itemType || node.dataset.catalogType || "movie",
+        itemType,
         fallbackTitle: node.dataset.itemTitle || "Untitled",
         fallbackPoster: node.dataset.posterSrc || "",
         fallbackBackground: node.dataset.backdropSrc || "",
         addonBaseUrl: node.dataset.addonBaseUrl || "",
         addonId: node.dataset.addonId || "",
         addonName: node.dataset.addonName || "",
-        catalogType: node.dataset.catalogType || node.dataset.itemType || "movie"
+        catalogType: node.dataset.catalogType || node.dataset.itemType || "movie",
+        ...(trailerHandoff ? { trailerHandoff } : {})
       });
     },
     openCollectionFolderFromNode(node) {

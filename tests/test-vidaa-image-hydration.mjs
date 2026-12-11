@@ -340,10 +340,12 @@ for (const name of ["tizen", "webos", "browser"]) {
   owner.scheduleHomeLazyImageHydration(cards[0]);
   assert.equal(timers.size, 0, `${name}: preserve original animation-frame scheduling`);
   assert.equal(frames.size, 1);
-  frame();
+  // Upstream 1.5.x commits constrained-runtime sources in per-frame batches;
+  // drain its own frames instead of pinning the 1.4.x single-frame behavior.
+  for (let guard = 0; frames.size && guard < 50; guard += 1) frame();
   assert.ok(
     images.filter((image) => image.src).length > 4,
-    `${name}: preserve original source assignment behavior`
+    `${name}: preserve upstream source assignment behavior`
   );
   assert.equal(frames.size, 0);
 }

@@ -4,6 +4,7 @@ import * as internals from "./metaDetailsScreenContext.js";
 export function createMetaDetailsScreenMethods09() {
   const {
     LayoutPreferences,
+    TmdbMetadataService,
     contentTextDirection,
     EPISODE_VIRTUALIZATION_THRESHOLD,
     EPISODE_VIRTUALIZATION_MIN_WINDOW,
@@ -79,7 +80,7 @@ export function createMetaDetailsScreenMethods09() {
     },
     renderSeriesCastTrack(kind = "series") {
       if (!Array.isArray(this.castItems) || !this.castItems.length) {
-        return `<div class="series-insight-empty">No cast information.</div>`;
+        return `<div class="series-insight-empty">${escapeHtml(t("detail.noCast", {}, "No cast information."))}</div>`;
       }
       const className = kind === "movie" ? "movie-cast-track" : "series-cast-track";
       const cards = this.castItems
@@ -91,7 +92,7 @@ export function createMetaDetailsScreenMethods09() {
           return `
           <article class="movie-cast-card focusable series-cast-card"
                    data-action="openCastDetail"
-                   data-cast-id="${person.tmdbId || ""}"
+                   data-cast-id="${escapeAttribute(person.tmdbId || "")}"
                    data-cast-key="${escapeHtml(String(person.tmdbId || `${name}:${person.character || ""}`))}"
                    data-cast-name="${escapeHtml(name)}"
                    data-cast-role="${escapeHtml(person.character || "")}"
@@ -156,21 +157,42 @@ export function createMetaDetailsScreenMethods09() {
           <div class="series-episode-ratings-grid" data-scroll-key="rating-chips:${this.selectedRatingSeason}">${chips}</div>
         `;
     },
+    getSeasonPoster(season) {
+      if (LayoutPreferences.get().detailSeasonPostersEnabled !== true) {
+        return "";
+      }
+      return TmdbMetadataService?.seasonPoster?.(this.detailTmdbId || this.meta?.tmdbId, season) || "";
+    },
     renderSeasonButtons() {
       if (!this.episodes?.length) {
         return `<p>${escapeHtml(t("detail.noEpisodesFound", {}, "No episodes found."))}</p>`;
       }
       const seasons = this.getAvailableSeasons();
       return seasons
-        .map(
-          (season) => `
+        .map((season) => {
+          const label = escapeHtml(
+            season === 0 ? t("episodes_specials", {}, "Specials") : t("detail.seasonLabel", { season }, "Season {{season}}")
+          );
+          const poster = this.getSeasonPoster(season);
+          if (poster) {
+            return `
+          <button class="series-season-btn series-season-btn-poster focusable${season === this.selectedSeason ? " selected" : ""}"
+                  data-action="selectSeason"
+                  data-season="${season}"
+                  aria-label="${label}">
+            <img class="series-season-poster" src="${escapeAttribute(poster)}" alt="" loading="lazy" />
+            <span class="series-season-poster-label">${label}</span>
+          </button>
+          `;
+          }
+          return `
           <button class="series-season-btn focusable${season === this.selectedSeason ? " selected" : ""}"
                   data-action="selectSeason"
                   data-season="${season}">
-            ${escapeHtml(season === 0 ? t("episodes_specials", {}, "Specials") : t("detail.seasonLabel", { season }, "Season {{season}}"))}
+            ${label}
           </button>
-          `
-        )
+          `;
+        })
         .join("");
     },
     selectSeason(season) {

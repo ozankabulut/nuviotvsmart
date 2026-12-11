@@ -567,11 +567,17 @@ class AddonRepository {
     }
 
     const request = (async () => {
-      const result = await safeApiCall(() =>
-        AddonApi.getManifest(manifestUrl, timeoutMs === undefined ? {} : { timeoutMs })
-      );
+      // Android maps the manifest inside its safe call, so one malformed manifest
+      // fails only its own add-on instead of rejecting every installed add-on.
+      const result = await safeApiCall(async () => {
+        const data = await AddonApi.getManifest(
+          manifestUrl,
+          timeoutMs === undefined ? {} : { timeoutMs }
+        );
+        return this.mapManifest(data, cleanBaseUrl);
+      });
       if (result.status === "success") {
-        const addon = this.mapManifest(result.data, cleanBaseUrl);
+        const addon = result.data;
         this.setManifestCacheEntry(cleanBaseUrl, addon);
         this.manifestErrorCache.delete(cleanBaseUrl);
         return { status: "success", data: this.withDisplayNameOverride(addon) };
@@ -745,9 +751,13 @@ class AddonRepository {
         )
       );
 
-      const addons = fetched
-        .filter((result) => result.status === "success")
-        .map((result) => result.data);
+      // Android keeps an installed add-on in the list even when its manifest
+      // cannot be loaded (placeholder with no catalogs or resources). Dropping
+      // it hides the add-on from the manager, and the next Save rewrites the
+      // installed list without it, silently uninstalling it.
+      const addons = fetched.map((result, index) =>
+        result.status === "success" ? result.data : this.placeholderAddon(urls[index])
+      );
 
       const displayAddons = this.applyDisplayNames(addons);
       if (
@@ -964,6 +974,26 @@ class AddonRepository {
         displayName: occurrence === 1 ? addon.name : `${addon.name} (${occurrence})`
       };
     });
+  }
+
+  placeholderAddon(url) {
+    const baseUrl = this.canonicalizeUrl(url);
+    const name = baseUrl.split("?")[0].split("/").filter(Boolean).pop() || baseUrl;
+    return {
+      id: baseUrl,
+      name,
+      displayName: name,
+      // Android's placeholder carries no version; the add-on row must not show one.
+      version: "",
+      description: null,
+      logo: null,
+      baseUrl,
+      types: [],
+      rawTypes: [],
+      idPrefixes: [],
+      catalogs: [],
+      resources: []
+    };
   }
 
   mapManifest(manifest = {}, baseUrl) {

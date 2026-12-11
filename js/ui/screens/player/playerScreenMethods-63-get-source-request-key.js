@@ -222,6 +222,7 @@ export function createPlayerScreenMethods63() {
             <div class="player-sources-actions">
               <button class="player-sources-top-btn focusable${this.sourcesFocus.zone === "top" && this.sourcesFocus.index === 0 ? " focused" : ""}" data-top-action="reload" data-sources-zone="top" data-sources-index="0">${escapeHtml(t("sources_reload", {}, "Reload"))}</button>
               <button class="player-sources-top-btn focusable${this.sourcesFocus.zone === "top" && this.sourcesFocus.index === 1 ? " focused" : ""}" data-top-action="close" data-sources-zone="top" data-sources-index="1">${escapeHtml(t("sources_close", {}, "Close"))}</button>
+              ${this.canPlayWithoutAudio() ? `<button class="player-sources-top-btn focusable${this.sourcesFocus.zone === "top" && this.sourcesFocus.index === 2 ? " focused" : ""}" data-top-action="playWithoutAudio" data-sources-zone="top" data-sources-index="2">${escapeHtml(t("player_play_without_audio", {}, "Play anyway without audio"))}</button>` : ""}
             </div>
           </div>
 
@@ -332,6 +333,18 @@ export function createPlayerScreenMethods63() {
         const focusedCard = panel.querySelector(".player-source-card.focused");
         if (focusedCard) {
           this.scrollSourcesCardIntoView(focusedCard);
+        }
+      }
+      // A full render resets the chip row to its start; keep the selected addon chip in view, like Android.
+      const chipRow = panel.querySelector(".player-sources-filters");
+      const selectedChip = chipRow?.querySelector(".player-sources-filter.selected");
+      if (selectedChip && chipRow.scrollWidth > chipRow.clientWidth) {
+        const rowRect = chipRow.getBoundingClientRect();
+        const chipRect = selectedChip.getBoundingClientRect();
+        if (chipRect.left < rowRect.left) {
+          chipRow.scrollLeft -= rowRect.left - chipRect.left;
+        } else if (chipRect.right > rowRect.right) {
+          chipRow.scrollLeft += chipRect.right - rowRect.right;
         }
       }
     },

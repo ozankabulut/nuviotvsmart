@@ -9,6 +9,8 @@ var URL = require("url").URL;
 var IMAGE_PROXY_PATH = "/image-proxy";
 var CACHE_DIR = path.join(os.tmpdir(), "nuvio-webos-image-proxy");
 var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+var MAX_CACHE_FILES = 128;
+var MAX_CACHE_TOTAL_BYTES = 64 * 1024 * 1024;
 var CACHE_CONTROL = "public, max-age=604800, immutable";
 var BROWSER_USER_AGENT = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
@@ -154,7 +156,13 @@ function serveCached(entry, fallbackContentType, req, res) {
   }
 
   res.writeHead(200, headers);
-  fs.createReadStream(entry.filePath)
+  var stream = fs.createReadStream(entry.filePath);
+  res.on("close", function () {
+    if (typeof stream.destroy === "function") {
+      stream.destroy();
+    }
+  });
+  stream
     .on("error", function () {
       if (!res.headersSent) {
         send(res, 502, { "Content-Type": "text/plain; charset=utf-8" }, "Image cache read failed");
@@ -173,6 +181,46 @@ function removeFileQuietly(filename) {
   }
 }
 
+function pruneCacheDir() {
+  try {
+    var names = fs.readdirSync(CACHE_DIR);
+    var entries = [];
+    var totalBytes = 0;
+    names.forEach(function (name) {
+      if (!name || name.indexOf(".tmp-") >= 0 || /\.json$/i.test(name)) {
+        return;
+      }
+      var filePath = path.join(CACHE_DIR, name);
+      try {
+        var st = fs.statSync(filePath);
+        if (!st.isFile()) return;
+        totalBytes += st.size || 0;
+        entries.push({
+          filePath: filePath,
+          metaPath: path.join(CACHE_DIR, name.replace(/\.[^.]+$/, "") + ".json"),
+          size: st.size || 0,
+          mtimeMs: Number(
+            st.mtimeMs || (st.mtime && st.mtime.getTime ? st.mtime.getTime() : 0) || 0
+          )
+        });
+      } catch (_) {}
+    });
+    if (entries.length <= MAX_CACHE_FILES && totalBytes <= MAX_CACHE_TOTAL_BYTES) {
+      return;
+    }
+    entries.sort(function (a, b) {
+      return a.mtimeMs - b.mtimeMs;
+    });
+    while (entries.length > MAX_CACHE_FILES || totalBytes > MAX_CACHE_TOTAL_BYTES) {
+      var victim = entries.shift();
+      if (!victim) break;
+      totalBytes -= victim.size;
+      removeFileQuietly(victim.filePath);
+      removeFileQuietly(victim.metaPath);
+    }
+  } catch (_) {}
+}
+
 function normalizeResponseContentType(value, fallbackContentType) {
   var contentType = String(value || "")
     .split(";")[0]
@@ -189,121 +237,151 @@ function downloadImage(validated, entry, redirectsLeft) {
     var target = validated.target;
     var parsed = validated.parsed;
     var transport = String(parsed.protocol || "").toLowerCase() === "http:" ? http : https;
-    var request = transport.get(
-      target,
-      {
-        headers: {
-          Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-          "User-Agent": BROWSER_USER_AGENT
-        }
-      },
-      function (response) {
-        var statusCode = Number(response.statusCode || 0);
-        var redirectUrl = response.headers && response.headers.location;
-
-        if (statusCode >= 300 && statusCode < 400 && redirectUrl && redirectsLeft > 0) {
-          response.resume();
-          var nextTarget = new URL(redirectUrl, target).toString();
-          var nextValidated = validateTargetUrl(nextTarget);
-          if (!nextValidated.ok) {
-            reject(new Error(nextValidated.message || "Image redirect is not allowed"));
-            return;
-          }
-          downloadImage(nextValidated, entry, redirectsLeft - 1).then(resolve, reject);
-          return;
-        }
-
-        if (statusCode < 200 || statusCode >= 300) {
-          response.resume();
-          reject(new Error("Image request failed with HTTP " + statusCode));
-          return;
-        }
-
-        var contentLength = Number((response.headers && response.headers["content-length"]) || 0);
-        if (contentLength > MAX_IMAGE_BYTES) {
-          response.resume();
-          reject(new Error("Image exceeds max size"));
-          return;
-        }
-
-        var contentType = normalizeResponseContentType(
-          response.headers && response.headers["content-type"],
-          validated.fallbackContentType
-        );
-        if (!contentType) {
-          response.resume();
-          reject(new Error("Invalid image content type"));
-          return;
-        }
-
-        ensureCacheDir();
-        var tempPath =
-          entry.filePath +
-          ".tmp-" +
-          process.pid +
-          "-" +
-          Date.now() +
-          "-" +
-          Math.random().toString(36).slice(2);
-        var stream = fs.createWriteStream(tempPath);
-        var receivedBytes = 0;
-        var settled = false;
-
-        function fail(error) {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          response.removeAllListeners("data");
-          stream.destroy();
-          removeFileQuietly(tempPath);
-          reject(error);
-        }
-
-        response.on("data", function (chunk) {
-          receivedBytes += chunk.length;
-          if (receivedBytes > MAX_IMAGE_BYTES) {
-            request.abort();
-            fail(new Error("Image exceeds max size"));
-          }
-        });
-
-        response.on("error", fail);
-        stream.on("error", fail);
-        stream.on("finish", function () {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          fs.rename(tempPath, entry.filePath, function (renameError) {
-            if (renameError) {
-              removeFileQuietly(tempPath);
-              reject(renameError);
-              return;
-            }
-            fs.writeFile(
-              entry.metaPath,
-              JSON.stringify({
-                contentType: contentType,
-                source: target,
-                updatedAt: Date.now()
-              }),
-              function () {
-                resolve();
-              }
-            );
-          });
-        });
-
-        response.pipe(stream);
+    var requestOptions = {
+      protocol: parsed.protocol,
+      hostname: String(parsed.hostname || "").replace(/^\[|\]$/g, ""),
+      port: parsed.port || undefined,
+      path: (parsed.pathname || "/") + (parsed.search || ""),
+      headers: {
+        Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+        "User-Agent": BROWSER_USER_AGENT
       }
-    );
+    };
+    if (parsed.username || parsed.password) {
+      requestOptions.auth =
+        decodeURIComponent(parsed.username || "") + ":" + decodeURIComponent(parsed.password || "");
+    }
+    var requestSettled = false;
+    var activeFail = null;
+    function failOuter(error) {
+      if (activeFail) {
+        activeFail(error);
+        return;
+      }
+      if (requestSettled) {
+        return;
+      }
+      requestSettled = true;
+      reject(error);
+    }
+
+    var request = transport.get(requestOptions, function (response) {
+      var statusCode = Number(response.statusCode || 0);
+      var redirectUrl = response.headers && response.headers.location;
+
+      if (statusCode >= 300 && statusCode < 400 && redirectUrl && redirectsLeft > 0) {
+        response.resume();
+        var nextTarget;
+        try {
+          nextTarget = new URL(redirectUrl, target).toString();
+        } catch (_) {
+          failOuter(new Error("Invalid redirect URL"));
+          return;
+        }
+        var nextValidated = validateTargetUrl(nextTarget);
+        if (!nextValidated.ok) {
+          failOuter(new Error(nextValidated.message || "Image redirect is not allowed"));
+          return;
+        }
+        requestSettled = true;
+        downloadImage(nextValidated, entry, redirectsLeft - 1).then(resolve, reject);
+        return;
+      }
+
+      if (statusCode < 200 || statusCode >= 300) {
+        response.resume();
+        failOuter(new Error("Image request failed with HTTP " + statusCode));
+        return;
+      }
+
+      var contentLength = Number((response.headers && response.headers["content-length"]) || 0);
+      if (contentLength > MAX_IMAGE_BYTES) {
+        response.resume();
+        failOuter(new Error("Image exceeds max size"));
+        return;
+      }
+
+      var contentType = normalizeResponseContentType(
+        response.headers && response.headers["content-type"],
+        validated.fallbackContentType
+      );
+      if (!contentType) {
+        response.resume();
+        failOuter(new Error("Invalid image content type"));
+        return;
+      }
+
+      ensureCacheDir();
+      var tempPath =
+        entry.filePath +
+        ".tmp-" +
+        process.pid +
+        "-" +
+        Date.now() +
+        "-" +
+        Math.random().toString(36).slice(2);
+      var stream = fs.createWriteStream(tempPath);
+      var receivedBytes = 0;
+
+      function fail(error) {
+        if (requestSettled) {
+          return;
+        }
+        requestSettled = true;
+        response.removeAllListeners("data");
+        response.unpipe(stream);
+        stream.once("close", function () {
+          removeFileQuietly(tempPath);
+        });
+        stream.destroy();
+        reject(error);
+      }
+      activeFail = fail;
+
+      response.on("data", function (chunk) {
+        receivedBytes += chunk.length;
+        if (receivedBytes > MAX_IMAGE_BYTES) {
+          request.abort();
+          fail(new Error("Image exceeds max size"));
+        }
+      });
+
+      response.on("error", fail);
+      stream.on("error", fail);
+      stream.on("finish", function () {
+        if (requestSettled) {
+          return;
+        }
+        requestSettled = true;
+        fs.rename(tempPath, entry.filePath, function (renameError) {
+          if (renameError) {
+            removeFileQuietly(tempPath);
+            reject(renameError);
+            return;
+          }
+          fs.writeFile(
+            entry.metaPath,
+            JSON.stringify({
+              contentType: contentType,
+              source: target,
+              updatedAt: Date.now()
+            }),
+            function () {
+              pruneCacheDir();
+              resolve();
+            }
+          );
+        });
+      });
+
+      response.pipe(stream);
+    });
 
     request.setTimeout(10000, function () {
       request.abort();
-      reject(new Error("Image request timed out"));
+      failOuter(new Error("Image request timed out"));
     });
-    request.on("error", reject);
+    request.on("error", failOuter);
   });
 }
 
@@ -410,5 +488,6 @@ function createImageProxyHandler() {
 }
 
 module.exports = {
-  createImageProxyHandler: createImageProxyHandler
+  createImageProxyHandler: createImageProxyHandler,
+  _test: { pruneCacheDir: pruneCacheDir }
 };

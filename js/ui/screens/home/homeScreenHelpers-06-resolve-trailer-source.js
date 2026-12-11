@@ -187,38 +187,46 @@ import {
   uniqueNonEmptyValues
 } from "./homeUtils.js";
 
-import { resolveYoutubeId, buildYoutubeEmbedUrl } from "./homeScreenHelpers-05-normalize-collection-folder-item.js";
+import {
+  resolveYoutubeId,
+  buildYoutubeEmbedUrl,
+  homeTrailerCaptionOptions
+} from "./homeScreenHelpers-05-normalize-collection-folder-item.js";
 import { parseRuntimeMinutes } from "./homeScreenHelpers-04-animate-hero-logo-swap.js";
 
 export function resolveTrailerSource(meta = {}) {
-  const trailerCandidates = [...(Array.isArray(meta?.trailers) ? meta.trailers : []), ...(Array.isArray(meta?.videos) ? meta.videos : [])];
-  for (const entry of trailerCandidates) {
-    const ytId = resolveYoutubeId(entry?.ytId || entry?.youtubeId || entry?.source || entry?.url || entry?.link || "");
-    if (ytId) {
-      const embedUrl = buildYoutubeEmbedUrl(ytId);
-      if (!embedUrl) {
-        continue;
-      }
-      return {
-        kind: "youtube",
-        ytId,
-        embedUrl
-      };
-    }
-  }
-  const fallbackId = resolveYoutubeId(Array.isArray(meta?.trailerYtIds) ? meta.trailerYtIds[0] : "");
-  if (!fallbackId) {
+  const ids = collectTrailerYtIds(meta);
+  const ytId = ids[0];
+  if (!ytId) {
     return null;
   }
-  const fallbackEmbedUrl = buildYoutubeEmbedUrl(fallbackId);
-  if (!fallbackEmbedUrl) {
+  const embedUrl = buildYoutubeEmbedUrl(ytId, homeTrailerCaptionOptions());
+  if (!embedUrl) {
     return null;
   }
+  // Keep the ranked rest so a video that refuses embedding can fall through
+  // to the next candidate instead of leaving the preview empty (Android tries 3).
   return {
     kind: "youtube",
-    ytId: fallbackId,
-    embedUrl: fallbackEmbedUrl
+    ytId,
+    embedUrl,
+    candidates: ids.slice(1)
   };
+}
+
+function collectTrailerYtIds(meta = {}) {
+  const ids = [];
+  const push = (value) => {
+    const ytId = resolveYoutubeId(value);
+    if (ytId && !ids.includes(ytId)) {
+      ids.push(ytId);
+    }
+  };
+  [...(Array.isArray(meta?.trailers) ? meta.trailers : []), ...(Array.isArray(meta?.videos) ? meta.videos : [])].forEach((entry) =>
+    push(entry?.ytId || entry?.youtubeId || entry?.source || entry?.url || entry?.link || "")
+  );
+  (Array.isArray(meta?.trailerYtIds) ? meta.trailerYtIds : []).forEach(push);
+  return ids.slice(0, 3);
 }
 
 export function applyTrailerAudioPreferences(source, prefs = {}) {
@@ -227,7 +235,7 @@ export function applyTrailerAudioPreferences(source, prefs = {}) {
   }
   const muted = Boolean(prefs.focusedPosterBackdropTrailerMuted);
   if (source.kind === "youtube") {
-    const embedUrl = buildYoutubeEmbedUrl(source.ytId, { muted });
+    const embedUrl = buildYoutubeEmbedUrl(source.ytId, { muted, ...homeTrailerCaptionOptions() });
     if (!embedUrl) {
       return null;
     }

@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import coreJsCompat from "core-js-compat";
 import postcssGlobalData from "@csstools/postcss-global-data";
@@ -91,24 +92,52 @@ function splitFunctionArgs(value) {
   return args;
 }
 
+function findBalancedMathCall(input) {
+  const regex = /\b(min|max|clamp)\(/g;
+  const match = regex.exec(input);
+  if (!match) {
+    return null;
+  }
+  const fn = match[1];
+  const openIdx = match.index + fn.length;
+  let depth = 1;
+  let i = openIdx + 1;
+  for (; i < input.length && depth > 0; i += 1) {
+    if (input[i] === "(") depth += 1;
+    else if (input[i] === ")") depth -= 1;
+  }
+  if (depth !== 0) {
+    return null;
+  }
+  return {
+    fn,
+    start: match.index,
+    end: i,
+    argsText: input.slice(openIdx + 1, i - 1)
+  };
+}
+
 function toLegacyLengthValue(value) {
   let result = value.trim();
-  let changed = true;
+  let guard = 0;
 
-  while (changed) {
-    changed = false;
-    result = result.replace(
-      /\b(min|max|clamp)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g,
-      (match, fn, argsText) => {
-        const args = splitFunctionArgs(argsText).map(toLegacyLengthValue);
-        const computed = computeLegacyMathValue(fn, args);
-        const replacement =
-          computed ||
-          (fn === "clamp" ? args[2] || args[1] || args[0] : chooseStaticMathFallback(fn, args));
-        changed = true;
-        return replacement || match;
-      }
-    );
+  while (guard < 64) {
+    guard += 1;
+    const call = findBalancedMathCall(result);
+    if (!call) {
+      break;
+    }
+    const args = splitFunctionArgs(call.argsText).map(toLegacyLengthValue);
+    const computed = computeLegacyMathValue(call.fn, args);
+    const replacement =
+      computed ||
+      (call.fn === "clamp"
+        ? args[2] || args[1] || args[0]
+        : chooseStaticMathFallback(call.fn, args));
+    if (!replacement) {
+      break;
+    }
+    result = `${result.slice(0, call.start)}${replacement}${result.slice(call.end)}`;
   }
 
   return result;
@@ -245,7 +274,7 @@ function insertInsetFallbacks(decl) {
   }
 }
 
-function legacyDeclarationFallbackPlugin() {
+function legacyDeclarationFallbackPlugin(seenSupportsRootBlocks = new Set()) {
   const guardedDeclarations = new WeakSet();
   const lastGuardByRule = new WeakMap();
   return {
@@ -260,6 +289,16 @@ function legacyDeclarationFallbackPlugin() {
         // substitution then invalidates the consuming property, so duplicate
         // declarations alone cannot provide a legacy fallback.
         if (decl.prop.startsWith("--") && /\b(min|max|clamp)\(/.test(decl.value)) {
+          // postcss-global-data injects base.css :root into every processed file,
+          // so an identical :root guard would otherwise be emitted for each one.
+          if (decl.parent.selector === ":root") {
+            const guardKey = `${decl.prop}|${decl.value}`;
+            if (seenSupportsRootBlocks.has(guardKey)) {
+              decl.value = legacyValue;
+              return;
+            }
+            seenSupportsRootBlocks.add(guardKey);
+          }
           const modernDecl = decl.clone();
           guardedDeclarations.add(modernDecl);
           const modernRule = decl.parent.clone({ nodes: [modernDecl] });
@@ -300,7 +339,10 @@ function unsupportedSelectorFallbackPlugin() {
       }
 
       const safeSelectors = rule.selectors.filter(
-        (selector) => !selector.includes(":focus-visible") && !selector.includes(":has(")
+        (selector) =>
+          !selector.includes(":focus-visible") &&
+          !selector.includes(":has(") &&
+          !selector.includes(":focus-within")
       );
       if (!safeSelectors.length || safeSelectors.length === rule.selectors.length) {
         return;
@@ -353,7 +395,11 @@ function flexGapFallbackPlugin() {
           if (value.includes("column")) {
             flexDirection = "column";
           }
-          if (value.includes("wrap")) {
+          // `nowrap` also contains `wrap`; check it first so row-nowrap rules
+          // do not inherit the wrap fallback margins.
+          if (value.includes("nowrap")) {
+            flexWrap = "nowrap";
+          } else if (value.includes("wrap")) {
             flexWrap = "wrap";
           }
           return;
@@ -383,7 +429,11 @@ function flexGapFallbackPlugin() {
       rowGap ||= "0";
       columnGap ||= "0";
 
-      const scopedSelectors = rule.selectors.map((selector) => `html.no-flex-gap ${selector}`);
+      const scopedSelectors = rule.selectors.map((selector) =>
+        /^html(?=[.#[:\s]|$)/i.test(selector)
+          ? selector.replace(/^html\b/i, "html.no-flex-gap")
+          : `html.no-flex-gap ${selector}`
+      );
       const isColumnDirection = flexDirection.includes("column");
       const wraps = flexWrap.includes("wrap") && !flexWrap.includes("nowrap");
       const childFallback = postcss.rule({
@@ -437,6 +487,7 @@ async function buildCSS() {
 
   const remoteImports = [];
   const seenRemoteImports = new Set();
+  const seenSupportsRootBlocks = new Set();
   const bodies = [];
 
   const remoteImportPattern =
@@ -444,6 +495,7 @@ async function buildCSS() {
   const localImportPattern =
     /@import\s+(?:url\(\s*["']?(\.{0,2}\/[^"')]+)["']?\s*\)|["'](\.{0,2}\/[^"']+)["'])\s*[^;]*;/gi;
 
+  const baseCssPath = path.join(cssDir, "base.css");
   for (const file of finalOrder) {
     const raw = await readFile(path.join(cssDir, file), "utf8");
 
@@ -459,13 +511,15 @@ async function buildCSS() {
     // inlined by this concatenation (e.g. components.css manifest).
     const body = raw.replace(remoteImportPattern, "").replace(localImportPattern, "").trim();
     if (body) {
+      const needsGlobalData =
+        file !== "base.css" && /(?:@media\s*\(\s*--|@custom-selector\b|:-)/.test(body);
       const result = await postcss([
-        postcssGlobalData({ files: [path.join(cssDir, "base.css")] }),
+        ...(needsGlobalData ? [postcssGlobalData({ files: [baseCssPath] })] : []),
         autoprefixer({
           overrideBrowserslist: [`Chrome ${compatibilityPolicy.chromiumVersion}`],
           grid: "autoplace"
         }),
-        legacyDeclarationFallbackPlugin(),
+        legacyDeclarationFallbackPlugin(seenSupportsRootBlocks),
         unsupportedSelectorFallbackPlugin(),
         flexGapFallbackPlugin(),
         cssnano()
@@ -852,4 +906,12 @@ async function runBuild() {
   }
 }
 
-runBuild();
+// Resolve the entry path so a build started through a symlinked checkout still runs.
+const isMainModule =
+  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+
+export { findBalancedMathCall, toLegacyLengthValue };
+
+if (isMainModule) {
+  runBuild();
+}

@@ -63,6 +63,8 @@
 @import url("./components-62.css");
 @import url("./components-63.css");
 @import url("./components-64.css");
+@import url("./components-65.css");
+@import url("./components-66.css");
 /* Extra stylesheets load after all numbered components, matching the
    production bundle order in scripts/build.mjs (buildCSS). */
 @import url("./components-60-vidaa.css");

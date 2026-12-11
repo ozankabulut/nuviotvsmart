@@ -73,7 +73,8 @@ export function createHomeScreenMethods03() {
       if (this.modernVerticalFastScrollState || this._mainVertRaf) {
         return true;
       }
-      return this.isScrollAnimationActive(this.modernCameraFollowLastVerticalContainer, "y");
+      const verticalContainer = this.modernCameraFollowLastVerticalContainer || this.getHomeViewport?.();
+      return this.isScrollAnimationActive(verticalContainer, "y");
     },
     isModernHydrationScrollActive() {
       if (this.layoutMode !== "modern") {
@@ -85,7 +86,20 @@ export function createHomeScreenMethods03() {
       if (this.isPerformanceConstrained() || this.isLegacyTvRuntime()) {
         return false;
       }
-      return this.isScrollAnimationActive(this.modernCameraFollowLastHorizontalContainer, "x");
+      if (this._trackHorizRaf) {
+        return true;
+      }
+      if (this.isScrollAnimationActive(this.modernCameraFollowLastHorizontalContainer, "x")) {
+        return true;
+      }
+      if (this.activeScrollAnimationContainers?.size) {
+        for (const container of this.activeScrollAnimationContainers) {
+          if (this.isScrollAnimationActive(container, "x") || this.isScrollAnimationActive(container, "y")) {
+            return true;
+          }
+        }
+      }
+      return false;
     },
     isSidebarFocusActive() {
       const container = this.container;
@@ -198,18 +212,13 @@ export function createHomeScreenMethods03() {
     shouldSuppressAutomaticTrailerPlayback() {
       return this.isLegacyTvRuntime() && !Platform.isTizen();
     },
-    getFocusedPosterTrailerDelayMs(trailerTarget = "hero_media") {
-      const normalizedTrailerTarget = String(trailerTarget || "hero_media").toLowerCase();
-      if (Platform.isTizen() && this.isPerformanceConstrained()) {
-        // Hero-media playback is rendered outside the expanding card, so it
-        // does not need the post-expansion settle time. Keep it for the
-        // expanded-card target, where the trailer shares the card transition.
-        return normalizedTrailerTarget === "expanded_card" ? 1600 : 0;
-      }
+    getFocusedPosterTrailerDelayMs() {
       // The configured focused-poster delay already settles focus before this
-      // flow starts. Android begins resolving its preview during that dwell, so
-      // adding another delay after expansion only makes webOS visibly later.
-      if (Platform.isWebOS()) {
+      // flow starts. Android begins resolving its preview during that dwell
+      // and plays it as soon as it is ready, with no post-expansion wait.
+      // Constrained TVs expand the card without a transition (components-60),
+      // so there is nothing for the trailer to wait for either (#2082).
+      if (Platform.isWebOS() || Platform.isTizen()) {
         return 0;
       }
       if (this.isPerformanceConstrained()) {

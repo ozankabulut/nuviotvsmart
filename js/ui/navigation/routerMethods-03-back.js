@@ -1,19 +1,67 @@
 /* eslint-disable no-unused-vars */
 import * as internals from "./router.js";
 
+const HISTORY_BACK_FALLBACK_MS = 220;
+
+function getTimerApi() {
+  const schedule =
+    typeof globalThis?.setTimeout === "function"
+      ? globalThis.setTimeout
+      : typeof window?.setTimeout === "function"
+        ? window.setTimeout.bind(window)
+        : null;
+  const cancel =
+    typeof globalThis?.clearTimeout === "function"
+      ? globalThis.clearTimeout
+      : typeof window?.clearTimeout === "function"
+        ? window.clearTimeout.bind(window)
+        : null;
+  return { schedule, cancel };
+}
+
+function detachScreenTrailerIframesForHistoryBack(screen) {
+  if (!screen) {
+    return;
+  }
+  try {
+    if (typeof screen.clearHomeTrailerLayers === "function") {
+      screen.clearHomeTrailerLayers();
+    }
+    if (typeof screen.stopTrailerPlaybackForNavigation === "function") {
+      screen.stopTrailerPlaybackForNavigation();
+    }
+  } catch (_) {}
+}
+
 export function createRouterMethods03() {
   const { Platform, getStackEntryRoute, getStackEntryParams, resetVidaaNavigationActivity } = internals;
 
   return {
+    cancelPendingHistoryBackFallback() {
+      if (this._historyBackFallbackOwnsSkipConsume) {
+        this._historyBackFallbackOwnsSkipConsume = false;
+        this.skipConsumeNextPopstate = false;
+      }
+      if (!this._historyBackFallbackTimer) {
+        return;
+      }
+      const { cancel } = getTimerApi();
+      try {
+        cancel?.(this._historyBackFallbackTimer);
+      } catch (_) {}
+      this._historyBackFallbackTimer = null;
+    },
     async back(options = {}) {
       if (this.pendingHistoryReturn || this.pendingPostPlayNavigation) {
         return;
       }
+      this.cancelPendingHistoryBackFallback();
 
+      const historyBackSeqBeforeConsume = Number(this._historyBackRequestSeq || 0);
       const currentScreen = this.getCurrentScreen();
       const consumeResult = !options?.skipConsume ? currentScreen?.consumeBackRequest?.() : false;
       if (consumeResult) {
-        if (consumeResult !== "history") {
+        if (consumeResult !== "history" && Number(this._historyBackRequestSeq || 0) === historyBackSeqBeforeConsume) {
           this.suppressNextPopstate();
         }
         return;
@@ -26,26 +74,89 @@ export function createRouterMethods03() {
       if (Platform.isVidaa?.()) resetVidaaNavigationActivity();
 
       if (!options?.skipHistory && window?.history && typeof window.history.back === "function" && this.historyInitialized) {
-        if (options?.skipConsume) {
+        const sourceRoute = this.current;
+        const sourceParams = this.currentParams;
+        const sourceGuardNavigationId = this.routeReturnBackGuardNavigationId;
+        const sourceHistoryState = window.history.state;
+        const hadSkipConsume = Boolean(options?.skipConsume);
+        if (hadSkipConsume) {
           this.skipConsumeNextPopstate = true;
         }
+        // This history traversal is an explicit Router.back() navigation. Clear
+        // any stale one-shot or timed popstate suppression (such as an overlay
+        // dismiss <700 ms earlier) so its popstate is not swallowed and
+        // re-pushed onto browser history.
+        this.ignoreNextPopstate = false;
+        this.suppressPopstateUntil = 0;
+        // Detach active trailer iframes before history.back() so a YouTube
+        // embed cannot keep focus or consume the shared joint session history.
+        detachScreenTrailerIframesForHistoryBack(currentScreen);
+        this._historyBackRequestSeq = Number(this._historyBackRequestSeq || 0) + 1;
         window.history.back();
+
+        const { schedule } = getTimerApi();
+        if (
+          typeof schedule === "function" &&
+          this.current === sourceRoute &&
+          this.currentParams === sourceParams &&
+          this.routeReturnBackGuardNavigationId === sourceGuardNavigationId
+        ) {
+          this._historyBackFallbackOwnsSkipConsume = hadSkipConsume;
+          this._historyBackFallbackTimer = schedule(() => {
+            this._historyBackFallbackTimer = null;
+            this._historyBackFallbackOwnsSkipConsume = false;
+            if (
+              this.pendingHistoryReturn ||
+              this.pendingPostPlayNavigation ||
+              this.current !== sourceRoute ||
+              this.currentParams !== sourceParams ||
+              this.routeReturnBackGuardNavigationId !== sourceGuardNavigationId
+            ) {
+              if (hadSkipConsume) {
+                this.skipConsumeNextPopstate = false;
+              }
+              return;
+            }
+            const liveState = window?.history?.state;
+            if (liveState !== sourceHistoryState && String(liveState?.route || "") !== sourceRoute) {
+              return;
+            }
+            if (hadSkipConsume) {
+              this.skipConsumeNextPopstate = false;
+            }
+            this.suppressNextPopstate?.();
+            void this.back({ skipConsume: true, skipHistory: true, syncHistoryState: true });
+          }, HISTORY_BACK_FALLBACK_MS);
+        }
         return;
       }
 
       if (this.stack.length === 0) {
         if (this.current && this.current !== "home" && this.routes.home) {
           const previousRoute = this.current;
-          this.routes[this.current].cleanup?.();
-          this.current = "home";
-          this.currentParams = {};
-          await this.routes.home.mount(
-            {},
-            {
-              isBackNavigation: true,
-              previousRoute
-            }
-          );
+          const guardId = this.beginRouteReturnBackGuard?.(true);
+          try {
+            this.routes[this.current].cleanup?.();
+            this.current = "home";
+            this.currentParams = {};
+            await this.routes.home.mount(
+              {},
+              {
+                isBackNavigation: true,
+                previousRoute
+              }
+            );
+          } finally {
+            this.completeRouteReturnBackGuard?.(guardId);
+          }
+          if (
+            options?.syncHistoryState &&
+            this.current === "home" &&
+            window?.history &&
+            typeof window.history.replaceState === "function"
+          ) {
+            window.history.replaceState({ route: "home", params: {}, previousRoute }, "");
+          }
           this.persistWebOsResumeRoute("home", {});
           return;
         }
@@ -63,16 +174,30 @@ export function createRouterMethods03() {
       }
 
       const fromRoute = this.current;
-      this.captureCurrentRouteState();
-      this.routes[this.current].cleanup?.();
-      this.current = previousRoute;
-      this.currentParams = previousParams;
-      const navigationContext = this.resolveNavigationContext(previousRoute, previousParams, {
-        isBackNavigation: true,
-        previousRoute: fromRoute
-      });
+      const guardId = this.beginRouteReturnBackGuard?.(true);
+      try {
+        this.captureCurrentRouteState();
+        this.routes[this.current].cleanup?.();
+        this.current = previousRoute;
+        this.currentParams = previousParams;
+        const navigationContext = this.resolveNavigationContext(previousRoute, previousParams, {
+          isBackNavigation: true,
+          previousRoute: fromRoute
+        });
 
-      await this.routes[previousRoute].mount(previousParams, navigationContext);
+        await this.routes[previousRoute].mount(previousParams, navigationContext);
+      } finally {
+        this.completeRouteReturnBackGuard?.(guardId);
+      }
+      if (
+        options?.syncHistoryState &&
+        this.current === previousRoute &&
+        this.currentParams === previousParams &&
+        window?.history &&
+        typeof window.history.replaceState === "function"
+      ) {
+        window.history.replaceState({ route: this.current, params: this.currentParams, previousRoute: fromRoute || null }, "");
+      }
       this.persistWebOsResumeRoute(this.current, this.currentParams);
     },
     getCurrent() {

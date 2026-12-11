@@ -98,6 +98,11 @@
   pointer-events: none;
 }
 
+.player-loading-spinner.hidden .nuvio-loading-indicator-arc,
+.player-loading-overlay.hidden .nuvio-loading-indicator-arc {
+  animation: none;
+}
+
 .player-startup-error-overlay {
   position: absolute;
   inset: 0;
@@ -494,6 +499,7 @@
 .player-hdr-dim #playerControlsOverlay,
 .player-hdr-dim #playerPauseOverlay,
 .player-hdr-dim #playerSubtitleDialog,
+.player-hdr-dim #playerSubtitleAutoSyncStatus,
 .player-hdr-dim #playerSubtitleDelayOverlay,
 .player-hdr-dim #playerSubtitleTimingDialog,
 .player-hdr-dim #playerAudioDialog,
@@ -514,6 +520,37 @@
 .player-hdr-dim .player-post-play-synopsis-overlay,
 .player-hdr-dim .nuvio-dialog-backdrop {
   filter: brightness(var(--player-controls-brightness, 1));
+}
+
+#playerLoadingOverlay.hidden .player-loading-backdrop,
+#playerLoadingOverlay.hidden .player-loading-gradient,
+#playerLoadingOverlay.hidden .player-loading-center {
+  opacity: 0;
+  transition: none;
+}
+
+/*
+ * Pure-black HDR mode-switch curtain: hides bright loading/controls layers right
+ * before AVPlay engages HDR so OLED pixels sit at #000000 (0 nits in both SDR and
+ * HDR) across the panel transition — eliminating both pre-dim darkening and bright
+ * startup flashes.
+ */
+.player-hdr-transition-blackout #playerLoadingOverlay {
+  background: #000000 !important;
+  filter: none !important;
+  transition: none !important;
+}
+
+.player-hdr-transition-blackout #playerLoadingOverlay .player-loading-backdrop,
+.player-hdr-transition-blackout #playerLoadingOverlay .player-loading-gradient,
+.player-hdr-transition-blackout #playerLoadingOverlay .player-loading-center,
+.player-hdr-transition-blackout #playerBufferingSpinner,
+.player-hdr-transition-blackout #playerControlsOverlay,
+.player-hdr-transition-blackout #playerTorrentOverlay,
+.player-hdr-transition-blackout #playerParentalGuide {
+  opacity: 0 !important;
+  filter: none !important;
+  transition: none !important;
 }
 
 /* ATV: the loading overlay replaces the episodes panel while its source is found. */

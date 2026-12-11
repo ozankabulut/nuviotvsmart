@@ -62,7 +62,7 @@ import { Platform } from "../../../platform/index.js";
 
 import { WatchProgressSource } from "../../../data/local/traktSettingsStore.js";
 
-import { watchProgressCompletedThreshold } from "../../../domain/model/watchProgress.js";
+import { isWatchProgressCompleted, watchProgressCompletedThreshold } from "../../../domain/model/watchProgress.js";
 
 import { getTvHeroTransitionMode, getTvRuntimePerformanceProfile } from "../../../platform/tvRuntimePerformance.js";
 
@@ -174,7 +174,12 @@ import { getContinueWatchingRenderItems, shouldAppendContinueWatchingItems } fro
 
 import { shouldProtectContinueWatchingDisplay } from "./continueWatchingLoadPolicy.js";
 
-import { buildHeroBackdropSources, buildImageFallbackErrorHandler, encodeHeroBackdropFallbacks } from "./homeImageHelpers.js";
+import {
+  buildHeroBackdropSources,
+  buildHeroLogoErrorHandler,
+  buildImageFallbackErrorHandler,
+  encodeHeroBackdropFallbacks
+} from "./homeImageHelpers.js";
 
 import {
   escapeAttribute,
@@ -215,6 +220,7 @@ export function buildHeroIndicators(items = [], activeItem) {
 
 export function renderHeroMarkup(layoutMode, heroItem, heroCandidates) {
   const display = buildHeroDisplayModel(heroItem, layoutMode);
+  const hasTitleText = Boolean(String(display.title || "").trim());
   const isInteractive = layoutMode !== "modern";
   return `
     <section class="home-hero home-hero-${escapeAttribute(layoutMode)}">
@@ -234,8 +240,8 @@ export function renderHeroMarkup(layoutMode, heroItem, heroCandidates) {
         </div>
         <div class="home-hero-copy">
           <div class="home-hero-brand">
-            ${display.logo ? `<img class="home-hero-logo" src="${escapeAttribute(display.logo)}" alt="${escapeAttribute(display.title)}" decoding="async" fetchpriority="high" />` : ""}
-            <h1 class="home-hero-title-text${display.logo ? " is-hidden" : ""}">${escapeHtml(display.title)}</h1>
+            ${display.logo ? `<img class="home-hero-logo" src="${escapeAttribute(display.logo)}" alt="${escapeAttribute(display.title)}" decoding="async" fetchpriority="high" onerror="${buildHeroLogoErrorHandler()}" />` : ""}
+            <h1 class="home-hero-title-text${display.logo || !hasTitleText ? " is-hidden" : ""}">${escapeHtml(display.title)}</h1>
           </div>
           <div class="home-hero-meta-primary${display.metaPrimary.length ? "" : " is-empty"}">${renderMetaTokens(display.metaPrimary)}</div>
           <div class="home-hero-chip-row${display.chips.length ? "" : " is-empty"}">${display.chips.map((chip) => `<span class="home-hero-chip">${escapeHtml(chip)}</span>`).join("")}</div>
@@ -289,7 +295,6 @@ export function renderContinueWatchingCard(item, index, options = {}) {
     .toLowerCase();
   const cardStyle = ["card", "wide", "poster"].includes(requestedCardStyle) ? requestedCardStyle : "card";
   const useEpisodeThumbnails = continueWatchingUsesEpisodeThumbnails(cardStyle, options?.useEpisodeThumbnails);
-  const blurNextUp = Boolean(options?.blurNextUp && isNextUp && useEpisodeThumbnails);
   const rowKey = String(options?.rowKey || "continue_watching").trim() || "continue_watching";
   const cardImageSources = continueWatchingImageSources(
     {
@@ -327,9 +332,39 @@ export function renderContinueWatchingCard(item, index, options = {}) {
   const normalizeCardImageUrl = cardStyle === "card" ? normalizeTmdbBackdropUrl : normalizeTmdbPosterUrl;
   const uniqueCardImageSources = uniqueNonEmptyValues(cardImageSources.map((source) => normalizeCardImageUrl(source)));
   const cardImage = uniqueCardImageSources[0] || "";
+  // Android continueWatchingShouldBlur: blur unwatched episodes (next up or not yet
+  // completed) only while the card shows the episode's own still. The raw item is
+  // read because normalization fills episodeThumbnail with series artwork.
+  const episodeStill = String(item?.episodeThumbnail || "").trim();
+  const blurNextUp = Boolean(
+    options?.blurNextUp &&
+    useEpisodeThumbnails &&
+    (isNextUp || !isWatchProgressCompleted(normalized)) &&
+    episodeStill &&
+    normalizeCardImageUrl(episodeStill) === cardImage
+  );
   const fallbackQueue = encodeHeroBackdropFallbacks(uniqueCardImageSources.slice(1));
-  const deferContinueImage = getTvRuntimePerformanceProfile().isPerformanceConstrained;
+  // Like posters, Continue Watching art has to reach the lazy hydration pass,
+  // which is the only path that can hand it to the rescaler on modern TVs.
+  const deferContinueImage = getTvRuntimePerformanceProfile().isTvRuntime;
   const continueImageAttrs = cardImage ? buildLazyImageAttributes(cardImage, { defer: deferContinueImage }) : "";
+  // Android TV's poster style puts the title and episode code under the artwork
+  // like a catalog poster; overlaid copy is only for the card and wide styles.
+  const isPosterCard = cardStyle === "poster";
+  const showBadge = !isPosterCard || isNextUp;
+  const showProgress = !isPosterCard || !isNextUp;
+  const copyMarkup = isPosterCard
+    ? `
+        <div class="home-continue-copy home-continue-copy-below">
+          <div class="home-continue-title" dir="auto">${escapeHtml(normalized.title)}</div>
+          ${normalized.episodeCode ? `<div class="home-continue-kicker">${escapeHtml(normalized.episodeCode)}</div>` : ""}
+        </div>`
+    : `
+        <div class="home-continue-copy">
+          ${normalized.episodeCode ? `<div class="home-continue-kicker">${escapeHtml(normalized.episodeCode)}</div>` : ""}
+          <div class="home-continue-title" dir="auto">${escapeHtml(normalized.title)}</div>
+          ${subtitle ? `<div class="home-continue-subtitle">${escapeHtml(subtitle)}</div>` : ""}
+        </div>`;
   return `
     <article class="home-content-card home-continue-card${blurNextUp ? " home-continue-card-blur-next-up" : ""} focusable"
              tabindex="0"
@@ -347,14 +382,10 @@ export function renderContinueWatchingCard(item, index, options = {}) {
              data-item-title="${escapeAttribute(normalized.title || "Untitled")}">
       <div class="home-continue-media">
         ${cardImage ? `<img class="home-continue-bg"${posterFallbackAttributes({ rawPosterUrl: originalCardImages[0] })} ${continueImageAttrs}${fallbackQueue ? ` data-fallback-srcs="${escapeAttribute(fallbackQueue)}"` : ""} alt="" aria-hidden="true" decoding="async" onerror="${buildImageFallbackErrorHandler()}" />` : ""}
-        <span class="home-continue-badge">${escapeHtml(normalized.progressStatus || t("home.continueStatusContinue", {}, "Continue"))}</span>
-        <div class="home-continue-copy">
-          ${normalized.episodeCode ? `<div class="home-continue-kicker">${escapeHtml(normalized.episodeCode)}</div>` : ""}
-          <div class="home-continue-title" dir="auto">${escapeHtml(normalized.title)}</div>
-          ${subtitle ? `<div class="home-continue-subtitle">${escapeHtml(subtitle)}</div>` : ""}
-        </div>
-        <div class="home-continue-progress"><span style="width:${Math.round((normalized.progressFraction || 0) * 100)}%"></span></div>
-      </div>
+        ${showBadge ? `<span class="home-continue-badge">${escapeHtml(normalized.progressStatus || t("home.continueStatusContinue", {}, "Continue"))}</span>` : ""}
+        ${isPosterCard ? "" : copyMarkup}
+        ${showProgress ? `<div class="home-continue-progress${isPosterCard ? " home-continue-progress-poster" : ""}"><span style="width:${Math.round((normalized.progressFraction || 0) * 100)}%"></span></div>` : ""}
+      </div>${isPosterCard ? copyMarkup : ""}
     </article>
   `;
 }

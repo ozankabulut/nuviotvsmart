@@ -1,3 +1,5 @@
+import { withRequestTimeout } from "../network/requestTimeout.js";
+
 const LATEST_RELEASE_URL = "https://api.github.com/repos/NuvioMedia/NuvioTVSmart/releases/latest";
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_RETRY_DELAY_MS = 2000;
@@ -52,6 +54,25 @@ function releaseTag(release) {
   return String(release?.tag_name || release?.name || "").trim();
 }
 
+// The release's webOS package, only when GitHub lists a checksum for it.
+export function parseWebosPackage(release, tag) {
+  const rawTag = String(tag || "").trim();
+  const names = new Set([`NuvioTV-webOS-${normalizeAppVersion(tag)}.ipk`]);
+  // Release tags are usually bare (1.5.4), but accept a v-prefixed tag too:
+  // the release workflow names the asset from the tag as published.
+  if (rawTag) {
+    names.add(`NuvioTV-webOS-${rawTag}.ipk`);
+  }
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+  const asset = assets.find((item) => names.has(item?.name));
+  const url = String(asset?.browser_download_url || "");
+  const digest = String(asset?.digest || "").match(/^sha256:([0-9a-f]{64})$/i);
+  if (!digest || !/^https:\/\/github\.com\/NuvioMedia\//i.test(url)) {
+    return null;
+  }
+  return { url, sha256: digest[1].toLowerCase() };
+}
+
 export function parseLatestRelease(release) {
   if (!release || release.draft || release.prerelease) {
     return null;
@@ -66,7 +87,8 @@ export function parseLatestRelease(release) {
     tag,
     title: String(release.name || tag).trim() || tag,
     notes: String(release.body || "").trim(),
-    releaseUrl: String(release.html_url || "").trim() || null
+    releaseUrl: String(release.html_url || "").trim() || null,
+    webosPackage: parseWebosPackage(release, tag)
   };
 }
 
@@ -79,48 +101,31 @@ export async function getLatestAppUpdate({
     throw new Error("Fetch is unavailable");
   }
 
-  const supportsAbort = typeof globalThis.AbortController === "function";
-  const controller = supportsAbort ? new AbortController() : null;
-  let timeoutId = null;
+  return withRequestTimeout(
+    async (signal) => {
+      const response = await fetchImpl(LATEST_RELEASE_URL, {
+        method: "GET",
+        headers: {
+          Accept: "application/vnd.github+json"
+        },
+        cache: "no-store",
+        ...(signal ? { signal } : {})
+      });
 
-  try {
-    const request = fetchImpl(LATEST_RELEASE_URL, {
-      method: "GET",
-      headers: {
-        Accept: "application/vnd.github+json"
-      },
-      cache: "no-store",
-      signal: controller?.signal
-    });
-    const response = await Promise.race([
-      request,
-      new Promise((_, reject) => {
-        timeoutId = setTimeout(
-          () => {
-            controller?.abort();
-            reject(new Error("GitHub release check timed out"));
-          },
-          Math.max(1, Number(timeoutMs) || DEFAULT_TIMEOUT_MS)
-        );
-      })
-    ]);
+      if (!response?.ok) {
+        const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
+        error.status = Number(response?.status || 0);
+        throw error;
+      }
 
-    if (!response?.ok) {
-      const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
-      error.status = Number(response?.status || 0);
-      throw error;
-    }
-
-    const release = parseLatestRelease(await response.json());
-    if (!release || !isRemoteAppVersionNewer(release.tag, currentVersion)) {
-      return null;
-    }
-    return release;
-  } finally {
-    if (timeoutId !== null) {
-      clearTimeout(timeoutId);
-    }
-  }
+      const release = parseLatestRelease(await response.json());
+      if (!release || !isRemoteAppVersionNewer(release.tag, currentVersion)) {
+        return null;
+      }
+      return release;
+    },
+    Math.max(1, Number(timeoutMs) || DEFAULT_TIMEOUT_MS)
+  );
 }
 
 function isRetryableUpdateCheckError(error) {

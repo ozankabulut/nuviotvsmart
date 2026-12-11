@@ -57,6 +57,10 @@ export function createPlayerControllerMethods06() {
         }
         this.pendingAvPlayAudioTrackIndex = -1;
         this.selectedAvPlayAudioTrackIndex = targetIndex;
+        // No seek resync after an in-playback switch: unlike ExoPlayer's exact
+        // seek, Tizen AVPlay seekTo() settles on a keyframe, so a 1 ms rewind
+        // moves playback forward by up to a whole GOP (#1991). The pre-start
+        // resync in startPreparedAvPlayPlayback() still runs before play().
         this.syncAvPlayTrackInfo({ force: true });
         this.emitVideoEvent("avplaytrackschanged", { playbackEngine: this.playbackEngine });
         setTimeout(() => {
@@ -95,6 +99,10 @@ export function createPlayerControllerMethods06() {
       const targetIndex = Number.isFinite(pendingIndex) && pendingIndex >= 0 ? pendingIndex : desiredActive ? desiredIndex : -1;
       const canonicalIndex = this.resolveAvPlayAudioTrackIndex(targetIndex);
       if (!this.isUsingAvPlay() || !Number.isFinite(canonicalIndex) || canonicalIndex < 0) {
+        return false;
+      }
+
+      if (this.avplaySeekInFlight) {
         return false;
       }
 
@@ -148,7 +156,7 @@ export function createPlayerControllerMethods06() {
       }
       return false;
     },
-    nudgeAvPlayAfterTrackSwitch() {
+    nudgeAvPlayAfterTrackSwitch({ allowZero = false } = {}) {
       if (this.avplaySeekInFlight) {
         return;
       }
@@ -158,7 +166,8 @@ export function createPlayerControllerMethods06() {
       }
       try {
         const currentMs = Math.max(0, Number(avplay.getCurrentTime?.() || this.avplayCurrentTimeMs || 0));
-        if (Number.isFinite(currentMs) && currentMs > 0) {
+        const canNudge = Number.isFinite(currentMs) && (currentMs > 0 || (allowZero && Number(this.avplayDurationMs || 0) > 0));
+        if (canNudge) {
           this.seekAvPlayTo(Math.max(0, currentMs - 1), { emitEvents: false });
         }
       } catch (_) {

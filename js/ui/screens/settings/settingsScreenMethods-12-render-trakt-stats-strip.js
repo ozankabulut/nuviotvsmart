@@ -197,9 +197,16 @@ export function createSettingsScreenMethods12() {
       if (section.id === "advanced") return this.renderAdvancedSection(model);
       return this.renderAboutSection(model);
     },
-    async render({ refreshModel = true, skipUnchangedContent = false } = {}) {
+    async render({ refreshModel = true, skipUnchangedContent = false, cacheOnly = false } = {}) {
+      if (!this.isMounted || !this.container) {
+        return;
+      }
+      const mountToken = this.settingsMountToken;
       if (refreshModel || !this.model) {
-        this.model = await this.collectModel();
+        this.model = await this.collectModel({ cacheOnly });
+      }
+      if (!this.isMounted || !this.container || mountToken !== this.settingsMountToken) {
+        return;
       }
       this.layoutPrefs = this.model.layout;
       this.sidebarExpanded = Boolean(this.layoutPrefs?.modernSidebar && this.sidebarExpanded);
@@ -252,15 +259,32 @@ export function createSettingsScreenMethods12() {
         rootSidebarSlot.innerHTML = rootSidebarHtml;
       }
 
-      const navHtml = this.renderNav();
-      if (navSlot && navSlot.innerHTML !== navHtml) {
-        navSlot.innerHTML = navHtml;
+      const navSignature = `${this.visibleSections.map((item) => item.id).join(",")}|${this.model?.theme?.language || ""}|${this.model?.experience?.mode || ""}`;
+      if (navSlot) {
+        const canUpdateNavInPlace = typeof navSlot.querySelectorAll === "function" && this.renderedNavSignature === navSignature;
+        const navItems = canUpdateNavInPlace ? navSlot.querySelectorAll(".settings-nav-item") : null;
+        if (navItems && navItems.length === this.visibleSections.length) {
+          navItems.forEach((node, index) => {
+            const isSelected = this.visibleSections[index]?.id === this.activeSection;
+            node.classList.toggle("selected", isSelected);
+            node.setAttribute("aria-selected", isSelected ? "true" : "false");
+          });
+        } else {
+          const navHtml = this.renderNav();
+          if (navSlot.innerHTML !== navHtml) {
+            navSlot.innerHTML = navHtml;
+          }
+          this.renderedNavSignature = navSignature;
+        }
       }
       if (navSlot && this.railScrollNode !== navSlot) {
         if (this.railScrollNode && this.handleRailScrollBound) {
           this.railScrollNode.removeEventListener("scroll", this.handleRailScrollBound);
         }
         this.handleRailScrollBound = () => {
+          if (navSlot._settingsRailSpringActiveX || navSlot._settingsRailSpringActiveY) {
+            return;
+          }
           this.railScrollTop = Number(navSlot.scrollTop || 0);
           updateSettingsRailIndicators(navSlot);
         };
@@ -282,22 +306,23 @@ export function createSettingsScreenMethods12() {
       this.renderedSectionId = section.id;
       if (contentSlot) {
         // Always build the markup: it also registers the section's actions.
-        const sectionHtml = this.renderSection(section, this.model);
+        const rawSectionHtml = this.renderSection(section, this.model);
         const hadContent = Boolean(contentSlot.firstElementChild);
+        const sectionHtml = !sectionChanged && hadContent ? rawSectionHtml.replace("settings-slide-panel ", "") : rawSectionHtml;
         // The mount-time background refresh usually yields the same section;
         // rebuilding it only re-ran the scroll capture and a full restyle.
-        const contentUnchanged = skipUnchangedContent && hadContent && !sectionChanged && this.renderedSectionHtml === sectionHtml;
+        const contentUnchanged = skipUnchangedContent && hadContent && !sectionChanged && this.renderedSectionHtml === rawSectionHtml;
         if (!contentUnchanged) {
           // A freshly mounted slot has no scroll position to keep.
           const previousScrollState = !sectionChanged && hadContent ? captureSettingsScrollState(contentSlot) : null;
           contentSlot.innerHTML = sectionHtml;
-          this.renderedSectionHtml = sectionHtml;
+          this.renderedSectionHtml = rawSectionHtml;
           if (previousScrollState) {
             restoreSettingsScrollState(contentSlot, previousScrollState);
           }
           if (sectionChanged) {
             contentSlot.classList.remove("is-section-transitioning");
-            if (hadContent) {
+            if (hadContent && !ScreenUtils.shouldSkipRouteEnter?.(this)) {
               // Restart the transition on reused content; new content animates anyway.
               void contentSlot.offsetWidth;
             }

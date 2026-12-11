@@ -100,6 +100,67 @@ test("a catalog page with items is still served from the response cache", async 
   assert.equal(stub.calls.length, 1);
 });
 
+test("a cached catalog page expires after the freshness window (#1905)", async (t) => {
+  catalogRepository.clearCache();
+  const stub = stubCatalogResponse([
+    { id: "tt1", name: "One", type: "movie", poster: "https://example.test/1.jpg" }
+  ]);
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+    stub.restore();
+  });
+
+  const query = descriptor("expiring");
+  await catalogRepository.getCatalog(query);
+  await catalogRepository.getCatalog(query);
+  assert.equal(stub.calls.length, 1);
+
+  // Home re-requests page one after 15 minutes; the cached page must not answer it.
+  Date.now = () => realNow() + 15 * 60 * 1000;
+  const refreshed = await catalogRepository.getCatalog(query);
+  assert.equal(refreshed.status, "success");
+  assert.equal(stub.calls.length, 2);
+});
+
+test("a forced refresh bypasses the response cache (#1905)", async (t) => {
+  catalogRepository.clearCache();
+  const stub = stubCatalogResponse([
+    { id: "tt1", name: "One", type: "movie", poster: "https://example.test/1.jpg" }
+  ]);
+  t.after(() => stub.restore());
+
+  const query = descriptor("forced");
+  await catalogRepository.getCatalog(query);
+  await catalogRepository.getCatalog({ ...query, forceRefresh: true });
+
+  assert.equal(stub.calls.length, 2);
+});
+
+test("identical concurrent requests share one network call (#1905)", async (t) => {
+  catalogRepository.clearCache();
+  const original = CatalogApi.getCatalog;
+  let calls = 0;
+  CatalogApi.getCatalog = async () => {
+    calls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return { metas: [{ id: "tt1", name: "One", type: "movie" }] };
+  };
+  t.after(() => {
+    CatalogApi.getCatalog = original;
+  });
+
+  const query = descriptor("concurrent");
+  const [first, second] = await Promise.all([
+    catalogRepository.getCatalog(query),
+    catalogRepository.getCatalog(query)
+  ]);
+
+  assert.equal(calls, 1);
+  assert.equal(first, second);
+  assert.equal(catalogRepository.inFlightCatalogs.size, 0);
+});
+
 test("addon metas never hand the TV a TMDB logo original (#1362)", async () => {
   const { metaRepository } = await import("./metaRepository.js");
   const { normalizeTmdbLogoUrl } = await import("../../core/tmdb/tmdbImageUrl.js");
@@ -117,4 +178,18 @@ test("addon metas never hand the TV a TMDB logo original (#1362)", async () => {
   assert.equal(metaRepository.mapMeta({ logo: original }).logo, clamped);
   assert.equal(catalogRepository.mapMeta({}).logo, null);
   assert.equal(metaRepository.mapMeta({}), null);
+});
+
+test("a catalog keeps its landscape artwork apart from the hero background (#1999)", () => {
+  const meta = catalogRepository.mapMeta({ background: "hero.jpg", landscapePoster: "wide.jpg" });
+  assert.equal(meta.background, "hero.jpg");
+  assert.equal(meta.landscapePoster, "wide.jpg");
+  assert.equal(catalogRepository.mapMeta({}).landscapePoster, null);
+});
+
+test("catalog items keep their posterShape for landscape cards", () => {
+  assert.equal(catalogRepository.mapMeta({ posterShape: "landscape" }).posterShape, "landscape");
+  assert.equal(catalogRepository.mapMeta({ posterShape: "SQUARE" }).posterShape, "square");
+  assert.equal(catalogRepository.mapMeta({ posterShape: "nope" }).posterShape, "poster");
+  assert.equal(catalogRepository.mapMeta({}).posterShape, "poster");
 });

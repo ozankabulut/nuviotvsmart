@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { build as esbuildBuild, transform as esbuildTransform } from "esbuild";
 import JSZip from "jszip";
 import { readAppMetadata, syncVersionFiles } from "./appMetadata.mjs";
 import { compatibilityPolicy } from "./compatibilityPolicy.mjs";
@@ -277,17 +278,52 @@ async function stageTizenEngineFsService() {
       path.join(rootDir, "services", "tizen", "runtime"),
       path.join(stagingDir, tizenEngineFsRuntimeDirRelativePath),
       { recursive: true }
+    ),
+    // The media and subtitle readers verify HTTPS against these roots on
+    // Node 4.4.3 (#1984), also when the plugin service is not packaged.
+    cp(
+      path.join(rootDir, tizenPluginServiceCaRelativePath),
+      path.join(stagingDir, tizenPluginServiceCaRelativePath)
     )
   ]);
   // The source runtime keeps a small alias so it can be tested in-place. A
-  // Tizen package must contain the actual parser because the webOS source tree
-  // is not part of the WGT.
-  await cp(
+  // Tizen package must contain the transpiled ES5/Node 4-compatible parser
+  // because Tizen 5.0/5.5 runs EngineFS on legacy Node and the webOS source
+  // tree is not part of the WGT.
+  const bitmapSubtitlesSource = await readFile(
     path.join(rootDir, "services", "webos", "src", "bitmapSubtitles.js"),
+    "utf8"
+  );
+  const transpiledParser = await esbuildTransform(bitmapSubtitlesSource, {
+    loader: "js",
+    target: "es2015",
+    format: "cjs"
+  });
+  await writeFile(
     path.join(
       stagingDir,
       `${tizenEngineFsRuntimeDirRelativePath}/embedded-text-subtitle-parser.cjs`
-    )
+    ),
+    transpiledParser.code,
+    "utf8"
+  );
+  // DTS/TrueHD to AC3 conversion shares the webOS service module. Tizen 5.0
+  // runs it on Node 4.4.3: keep ES2015 and lower what that Node cannot parse.
+  await esbuildBuild({
+    entryPoints: [path.join(rootDir, "services", "webos", "src", "audioTranscode.js")],
+    outfile: path.join(stagingDir, `${tizenEngineFsRuntimeDirRelativePath}/audio-transcode.cjs`),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "es2015",
+    supported: { "default-argument": false, destructuring: false, "rest-argument": false },
+    banner: { js: '"use strict";' },
+    logLevel: "silent"
+  });
+  await cp(
+    path.join(rootDir, "services", "webos", "runtime", "dts"),
+    path.join(stagingDir, `${tizenEngineFsRuntimeDirRelativePath}/dts`),
+    { recursive: true }
   );
 }
 
@@ -620,7 +656,13 @@ function requiredTizenServiceFiles({
           `${tizenEngineFsRuntimeDirRelativePath}/proxy-redirect-report-patch.cjs`,
           `${tizenEngineFsRuntimeDirRelativePath}/tx3g-subtitle-parser.cjs`,
           `${tizenEngineFsRuntimeDirRelativePath}/tx3g-subtitle-service.cjs`,
-          `${tizenEngineFsRuntimeDirRelativePath}/embedded-text-subtitle-parser.cjs`
+          `${tizenEngineFsRuntimeDirRelativePath}/embedded-text-subtitle-parser.cjs`,
+          `${tizenEngineFsRuntimeDirRelativePath}/audio-transcode.cjs`,
+          `${tizenEngineFsRuntimeDirRelativePath}/legacy-trusted-ca.cjs`,
+          tizenPluginServiceCaRelativePath,
+          `${tizenEngineFsRuntimeDirRelativePath}/dts/ffmpeg-core.js`,
+          `${tizenEngineFsRuntimeDirRelativePath}/dts/ffmpeg-core.wasm`,
+          `${tizenEngineFsRuntimeDirRelativePath}/dts/worker.js`
         ]
       : []),
     ...(requirePluginService

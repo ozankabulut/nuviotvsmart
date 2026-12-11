@@ -164,7 +164,7 @@ export function createMetaDetailsScreenMethods18() {
           currentTime: Number.isFinite(video.currentTime) ? Number(video.currentTime) : 0,
           duration,
           paused: Boolean(video.paused),
-          muted: Boolean(video.muted),
+          muted: !this.trailerVisualReady ? Boolean(this.trailerMuted) : Boolean(video.muted),
           captionsEnabled: Boolean(this.trailerSubtitlesEnabled),
           loading: Boolean(!video.readyState || video.readyState < 2),
           controllable: true
@@ -193,7 +193,9 @@ export function createMetaDetailsScreenMethods18() {
         return;
       }
       const playback = this.getTrailerPlaybackSnapshot();
-      this.trailerMuted = Boolean(playback.muted);
+      if (this.trailerVisualReady) {
+        this.trailerMuted = Boolean(playback.muted);
+      }
       this.trailerSubtitlesEnabled = Boolean(playback.captionsEnabled);
       if (!this.trailerControlsVisible && !playback.loading && !playback.paused) {
         return;
@@ -230,11 +232,72 @@ export function createMetaDetailsScreenMethods18() {
         this.applyTrailerVideoSubtitleState(video);
         this.updateTrailerOverlay();
       };
+      const revertToMuted = () => {
+        this.trailerMuted = true;
+        video.muted = true;
+        video.setAttribute?.("muted", "");
+        const retryPlay = video.play?.();
+        if (retryPlay?.catch) {
+          retryPlay.catch(() => {});
+        }
+        this.updateTrailerOverlay();
+      };
+      const settleUnmute = () => {
+        this.trailerUnmuteFallbackTimer = null;
+        if (!this.isTrailerPlaying || video.isConnected === false || video.muted) {
+          return;
+        }
+        // Autoplay policy paused the unmuted trailer: resume it muted so the
+        // reveal never lands on a frozen frame.
+        if (video.paused) {
+          revertToMuted();
+        }
+      };
+      let seekGuardTimedOut = false;
+      let seekGuardWaiting = false;
       const markReady = () => {
         if (!this.isTrailerPlaying || video.paused || !video.isConnected) {
           return;
         }
+        const pendingRevealSeek = Number(this.trailerPendingRevealSeekSeconds || 0);
+        if (pendingRevealSeek > 1 && !seekGuardTimedOut && (video.seeking || Number(video.currentTime || 0) + 1.5 < pendingRevealSeek)) {
+          if (!seekGuardWaiting) {
+            seekGuardWaiting = true;
+            const resumeReveal = () => {
+              if (this.trailerRevealSeekFallbackTimer) {
+                clearTimeout(this.trailerRevealSeekFallbackTimer);
+                this.trailerRevealSeekFallbackTimer = null;
+              }
+              markReady();
+            };
+            video.addEventListener("seeked", resumeReveal, { once: true });
+            this.trailerMediaListeners.push({ target: video, eventName: "seeked", handler: resumeReveal });
+            clearTimeout(this.trailerRevealSeekFallbackTimer);
+            this.trailerRevealSeekFallbackTimer = setTimeout(() => {
+              seekGuardTimedOut = true;
+              this.trailerPendingRevealSeekSeconds = 0;
+              markReady();
+            }, 1200);
+          }
+          return;
+        }
+        this.trailerPendingRevealSeekSeconds = 0;
+        if (this.trailerRevealSeekFallbackTimer) {
+          clearTimeout(this.trailerRevealSeekFallbackTimer);
+          this.trailerRevealSeekFallbackTimer = null;
+        }
+        const wasReady = Boolean(this.trailerVisualReady);
         this.markTrailerVisualReady();
+        if (!wasReady && !this.trailerMuted) {
+          video.muted = false;
+          video.removeAttribute?.("muted");
+          if (video.paused) {
+            settleUnmute();
+          } else {
+            clearTimeout(this.trailerUnmuteFallbackTimer);
+            this.trailerUnmuteFallbackTimer = setTimeout(settleUnmute, 120);
+          }
+        }
         this.updateTrailerOverlay();
       };
       const handleEnded = () => {
@@ -255,8 +318,15 @@ export function createMetaDetailsScreenMethods18() {
         video.addEventListener(eventName, sync);
         return { target: video, eventName, handler: sync };
       });
+      if (typeof video.requestVideoFrameCallback === "function") {
+        video.requestVideoFrameCallback(() => {
+          markReady();
+        });
+      } else {
+        video.addEventListener("playing", markReady);
+        this.trailerMediaListeners.push({ target: video, eventName: "playing", handler: markReady });
+      }
       [
-        ["playing", markReady],
         ["ended", handleEnded],
         ["error", handleError]
       ].forEach(([eventName, handler]) => {
@@ -291,8 +361,47 @@ export function createMetaDetailsScreenMethods18() {
       this.stopTrailerProxyLoadingTimer();
       this.stopTrailerFirstFramePolling();
       this.stopTrailerFallbackRevealTimer();
+      if (this.trailerIframeFocusGuardHandler && typeof window !== "undefined") {
+        window.removeEventListener("blur", this.trailerIframeFocusGuardHandler);
+      }
+      this.trailerIframeFocusGuardHandler = null;
+      if (this.trailerIframeFocusGuardTimer) {
+        clearTimeout(this.trailerIframeFocusGuardTimer);
+        this.trailerIframeFocusGuardTimer = null;
+      }
       this.trailerProxyState = null;
+      this.trailerProxyReadyReceived = false;
       this.trailerYoutubeFallbackActive = false;
+    },
+    reclaimTrailerIframeFocus() {
+      const frame = this.trailerUiRefs?.frame;
+      if (!this.isTrailerPlaying || !frame || typeof document === "undefined" || document.activeElement !== frame) {
+        return false;
+      }
+      try {
+        frame.blur?.();
+      } catch (_) {}
+      if (this.trailerPlaybackMode === "manual" && this.trailerUiRefs?.overlay) {
+        try {
+          this.trailerUiRefs.overlay.focus?.({ preventScroll: true });
+        } catch (_) {
+          this.trailerUiRefs.overlay.focus?.();
+        }
+        return true;
+      }
+      const focused =
+        this.container?.querySelector(".focusable.focused") ||
+        this.container?.querySelector('.series-detail-actions [data-action="playDefault"]') ||
+        this.container?.querySelector(".focusable") ||
+        null;
+      if (focused) {
+        try {
+          focused.focus?.({ preventScroll: true });
+        } catch (_) {
+          focused.focus?.();
+        }
+      }
+      return true;
     },
     async initYoutubeTrailerPlayer() {
       const ytId = String(this.trailerSource?.ytId || "").trim();
@@ -300,6 +409,28 @@ export function createMetaDetailsScreenMethods18() {
         return;
       }
       this.destroyYoutubeTrailerPlayer();
+      if (typeof window !== "undefined") {
+        this.trailerIframeFocusGuardHandler = () => {
+          const frame = this.trailerUiRefs?.frame;
+          if (
+            this.trailerIframeFocusGuardTimer ||
+            !this.isTrailerPlaying ||
+            !frame ||
+            typeof document === "undefined" ||
+            document.activeElement !== frame
+          ) {
+            return;
+          }
+          // A cross-origin iframe keeps keyboard routing until the focus change
+          // completes, so blur() synchronously here is silently ignored. Defer
+          // the reclaim by one task, otherwise the TV remote stays captured.
+          this.trailerIframeFocusGuardTimer = setTimeout(() => {
+            this.trailerIframeFocusGuardTimer = null;
+            this.reclaimTrailerIframeFocus();
+          }, 0);
+        };
+        window.addEventListener("blur", this.trailerIframeFocusGuardHandler);
+      }
       this.trailerProxyState = {
         currentTime: 0,
         duration: 0,
@@ -309,6 +440,7 @@ export function createMetaDetailsScreenMethods18() {
         loading: true,
         controllable: true
       };
+      this.trailerProxyReadyReceived = false;
       this.trailerYoutubeFallbackActive = false;
       this.startTrailerProxyLoadingTimer(ytId);
       this.updateTrailerOverlay();

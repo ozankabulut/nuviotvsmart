@@ -195,6 +195,19 @@ export function createPlayerScreenMethods62() {
               .join("")}
           </div>
         `;
+      // The list is rebuilt on every key press, so restore the scroll offset
+      // instead of leaving the focused row outside the modal.
+      const list = dialog.querySelector(".player-dialog-list");
+      const focused = list?.querySelector(".player-dialog-item.focused");
+      if (list && focused) {
+        const listRect = list.getBoundingClientRect();
+        const focusedRect = focused.getBoundingClientRect();
+        if (focusedRect.top < listRect.top) {
+          list.scrollTop -= listRect.top - focusedRect.top;
+        } else if (focusedRect.bottom > listRect.bottom) {
+          list.scrollTop += focusedRect.bottom - listRect.bottom;
+        }
+      }
     },
     handleSpeedDialogKey(event) {
       const keyCode = Number(event?.keyCode || 0);
@@ -263,7 +276,7 @@ export function createPlayerScreenMethods62() {
       }
 
       if (this.sourcesFocus.zone === "top") {
-        this.sourcesFocus.index = clamp(this.sourcesFocus.index, 0, 1);
+        this.sourcesFocus.index = clamp(this.sourcesFocus.index, 0, this.canPlayWithoutAudio() ? 2 : 1);
         return;
       }
 
