@@ -99,8 +99,6 @@ export function createPlayerScreenMethods27() {
           if (!this.paused) video.play()?.catch?.(() => {});
         };
         ["waiting", "progress", "canplay", "seeked"].forEach((eventName) => bindings.push([eventName, onBufferGap]));
-        // A freeze with no usable "waiting" event is caught by the position watchdog.
-        this.startVidaaProgressWatchdog?.();
 
         // VIDAA renders the first embedded subtitle track as soon as it appears, while its
         // mode reads "disabled". When Nuvio shows no built-in subtitle, turn it off for

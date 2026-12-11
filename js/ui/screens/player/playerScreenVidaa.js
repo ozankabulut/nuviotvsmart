@@ -2,12 +2,10 @@
 // playerScreenMethods-NN files so upstream releases never take their names.
 import { createPlayerScreenVidaaAudioSupportMethods } from "./playerScreenVidaaAudioSupport.js";
 import { createPlayerScreenVidaaSourceFailureMethods } from "./playerScreenVidaaSourceFailure.js";
-import { createPlayerScreenVidaaProgressWatchdogMethods } from "./playerScreenVidaaProgressWatchdog.js";
 
 export function createPlayerScreenVidaaMethods() {
   return {
     ...createPlayerScreenVidaaAudioSupportMethods(),
-    ...createPlayerScreenVidaaSourceFailureMethods(),
-    ...createPlayerScreenVidaaProgressWatchdogMethods()
+    ...createPlayerScreenVidaaSourceFailureMethods()
   };
 }
