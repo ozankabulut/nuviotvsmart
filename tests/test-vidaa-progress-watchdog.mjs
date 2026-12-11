@@ -4,6 +4,7 @@ import {
   VIDAA_PROGRESS_NUDGE_AFTER_MS,
   VIDAA_PROGRESS_RESTART_AFTER_MS
 } from "../js/platform/vidaa/vidaaProgressWatchdog.js";
+import { isVidaaHlsJsFirstUrl } from "../js/platform/vidaa/vidaaHlsJsPreference.js";
 
 const run = (steps) => {
   let state = null;
@@ -53,5 +54,13 @@ assert.deepEqual(
 let state = stepVidaaProgressWatchdog(null, { now: 0, currentTime: 5, eligible: true }).state;
 state = stepVidaaProgressWatchdog(state, { now: nudgeAt + 1, currentTime: 5, eligible: false }).state;
 assert.equal(stepVidaaProgressWatchdog(state, { now: nudgeAt + 2, currentTime: 5, eligible: true }).action, "none");
+
+// hls.js goes first only for the listed hosts.
+assert.equal(isVidaaHlsJsFirstUrl("https://load.prectv63.lol/hls/abc/index.m3u8?expires=1"), true);
+assert.equal(isVidaaHlsJsFirstUrl("https://load.prectv64.lol/x.m3u8"), true);
+assert.equal(isVidaaHlsJsFirstUrl("https://proxy.example/p?url=https%3A%2F%2Fload.prectv63.lol%2Fa.m3u8"), true);
+assert.equal(isVidaaHlsJsFirstUrl("https://cdn.example.com/directv/master.m3u8"), false);
+assert.equal(isVidaaHlsJsFirstUrl("https://example.com/correctvideo.m3u8"), false);
+assert.equal(isVidaaHlsJsFirstUrl(""), false);
 
 console.log("VIDAA progress watchdog checks passed.");

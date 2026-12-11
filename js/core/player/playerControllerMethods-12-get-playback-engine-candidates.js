@@ -1,5 +1,6 @@
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerController.js";
+import { isVidaaHlsJsFirstUrl } from "../../platform/vidaa/vidaaHlsJsPreference.js";
 
 export function createPlayerControllerMethods12() {
   const { Platform, nativeVideoEngine, WEBOS_MEDIA_TYPE_PROBE_TIMEOUT_MS, classifyWebPlaybackHeaders, isBrowserRestrictedPlaybackHeader } =
@@ -30,6 +31,11 @@ export function createPlayerControllerMethods12() {
         const candidates = [];
         // Like Stremio's VIDAA player, use the TV's HTML media pipeline when
         // it advertises HLS support. Keep the shared MSE path as a fallback.
+        if (Platform.isVidaa() && canUseHlsJs && isVidaaHlsJsFirstUrl(url)) {
+          // VIDAA port: hosts whose streams stall the native pipeline after the
+          // first buffer play through hls.js first (see vidaaHlsJsPreference.js).
+          pushCandidate(candidates, "hls.js");
+        }
         if (Platform.isVidaa() && canPlayNativeHls) {
           pushCandidate(candidates, "native-hls");
         }
