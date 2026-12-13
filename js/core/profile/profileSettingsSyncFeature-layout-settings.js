@@ -112,6 +112,7 @@ export const layout_settings = {
       discover_location: normalizeDiscoverLocationForAndroid(layout.discoverLocation),
       hero_catalog_keys: Array.isArray(layout.heroCatalogKeys) ? layout.heroCatalogKeys : [],
       poster_labels_enabled: Boolean(layout.posterLabelsEnabled),
+      modern_poster_labels_enabled: Boolean(layout.modernPosterLabelsEnabled),
       catalog_addon_name_enabled: Boolean(layout.catalogAddonNameEnabled),
       catalog_type_suffix_enabled: Boolean(layout.catalogTypeSuffixEnabled),
       classic_focus_gradient_enabled: Boolean(layout.classicFocusGradientEnabled),
@@ -147,6 +148,8 @@ export const layout_settings = {
       use_episode_thumbnails_in_cw: layout.useEpisodeThumbnailsInCw !== false,
       blur_continue_watching_next_up: Boolean(layout.blurContinueWatchingNextUp),
       show_unaired_next_up: layout.showUnairedNextUp !== false,
+      show_premieres_in_cw: layout.showPremieresInCw !== false,
+      show_library_badge: layout.showLibraryBadge !== false,
       next_up_from_furthest_episode: layout.nextUpFromFurthestEpisode !== false,
       continue_watching_sort_mode: normalizeContinueWatchingSortModeForAndroid(layout.continueWatchingSortMode),
       home_imdb_ratings_visibility: String(layout.homeImdbRatingsVisibility || "SHOW_ALL").toUpperCase(),
@@ -188,6 +191,8 @@ export const layout_settings = {
       "use_episode_thumbnails_in_cw",
       "blur_continue_watching_next_up",
       "show_unaired_next_up",
+      "show_premieres_in_cw",
+      "show_library_badge",
       "next_up_from_furthest_episode",
       "card_depth_enabled",
       "card_depth_posters_enabled",
@@ -286,6 +291,9 @@ export const layout_settings = {
     if (booleanOrNull(raw.poster_labels_enabled) != null) {
       partial.posterLabelsEnabled = Boolean(raw.poster_labels_enabled);
     }
+    if (booleanOrNull(raw.modern_poster_labels_enabled) != null) {
+      partial.modernPosterLabelsEnabled = Boolean(raw.modern_poster_labels_enabled);
+    }
     if (booleanOrNull(raw.catalog_addon_name_enabled) != null) {
       partial.catalogAddonNameEnabled = Boolean(raw.catalog_addon_name_enabled);
     }
@@ -369,6 +377,12 @@ export const layout_settings = {
     }
     if (booleanOrNull(raw.show_unaired_next_up) != null) {
       partial.showUnairedNextUp = Boolean(raw.show_unaired_next_up);
+    }
+    if (booleanOrNull(raw.show_premieres_in_cw) != null) {
+      partial.showPremieresInCw = Boolean(raw.show_premieres_in_cw);
+    }
+    if (booleanOrNull(raw.show_library_badge) != null) {
+      partial.showLibraryBadge = Boolean(raw.show_library_badge);
     }
     if (booleanOrNull(raw.next_up_from_furthest_episode) != null) {
       partial.nextUpFromFurthestEpisode = Boolean(raw.next_up_from_furthest_episode);

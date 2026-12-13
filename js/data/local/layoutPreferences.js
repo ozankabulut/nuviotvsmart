@@ -24,8 +24,12 @@ const DEFAULTS = {
   heroSectionEnabled: true,
   heroDescriptionAutoScrollEnabled: false,
   discoverLocation: "in_search",
+  hideCalendar: false,
+  calendarViewMode: "month",
   heroCatalogKeys: [],
   posterLabelsEnabled: true,
+  // Modern has its own toggle, off by default like Android, so existing Modern setups stay as they are.
+  modernPosterLabelsEnabled: false,
   catalogAddonNameEnabled: true,
   catalogTypeSuffixEnabled: true,
   modernLandscapePostersEnabled: false,
@@ -65,6 +69,8 @@ const DEFAULTS = {
   blurContinueWatchingNextUp: false,
   continueWatchingEnabled: true,
   showUnairedNextUp: true,
+  showPremieresInCw: true,
+  showLibraryBadge: true,
   nextUpFromFurthestEpisode: true,
   continueWatchingSortMode: "default",
   continueWatchingClickAction: "STREAM",
@@ -138,6 +144,9 @@ function normalizeLayoutPreferences(value = {}) {
     continueWatchingClickAction: normalizeContinueWatchingClickAction(
       merged.continueWatchingClickAction
     ),
+    hideCalendar: Boolean(merged.hideCalendar),
+    calendarViewMode:
+      String(merged.calendarViewMode || "month").toLowerCase() === "agenda" ? "agenda" : "month",
     alwaysShowLandscapeClearlogo: Boolean(merged.alwaysShowLandscapeClearlogo),
     modernHeroFullScreenBackdropEnabled: Boolean(merged.modernHeroFullScreenBackdropEnabled),
     focusedPosterBackdropExpandEnabled: Boolean(merged.focusedPosterBackdropExpandEnabled),
@@ -190,6 +199,8 @@ function normalizeLayoutPreferences(value = {}) {
     blurContinueWatchingNextUp: Boolean(merged.blurContinueWatchingNextUp),
     continueWatchingEnabled: merged.continueWatchingEnabled !== false,
     showUnairedNextUp: merged.showUnairedNextUp !== false,
+    showPremieresInCw: merged.showPremieresInCw !== false,
+    showLibraryBadge: merged.showLibraryBadge !== false,
     nextUpFromFurthestEpisode: merged.nextUpFromFurthestEpisode !== false,
     continueWatchingSortMode: normalizeContinueWatchingSortMode(merged.continueWatchingSortMode),
     homeImdbRatingsVisibility: normalizeHomeImdbRatingsVisibility(merged.homeImdbRatingsVisibility),
@@ -298,6 +309,13 @@ function applyCardDepthPresentation(settings) {
   );
   lastCardDepthRoot = root;
   lastCardDepthSignature = signature;
+}
+
+// Android: Modern reads its own poster labels toggle, the other layouts the Classic one.
+export function posterLabelsEnabledForLayout(prefs = {}, layoutMode = "") {
+  return layoutMode === "modern"
+    ? prefs?.modernPosterLabelsEnabled === true
+    : prefs?.posterLabelsEnabled !== false;
 }
 
 export const LayoutPreferences = {

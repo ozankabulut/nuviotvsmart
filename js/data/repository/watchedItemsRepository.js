@@ -559,30 +559,35 @@ async function writeWatchedItemsToProviders(items = [], mdbScope = null) {
   if (!validItems.length) {
     return;
   }
+  const writes = [];
   if (isSimklConnected()) {
-    try {
-      await SimklSyncService.markWatchedBatch(validItems);
-    } catch (error) {
-      console.warn("Simkl watched history write failed", error);
-    }
+    writes.push(
+      SimklSyncService.markWatchedBatch(validItems).catch((error) => {
+        console.warn("Simkl watched history write failed", error);
+      })
+    );
   }
-  if (activeProfileId() !== profileId) return;
+  const mdbListIsAuthoritative =
+    TraktSettingsStore.get().watchProgressSource === WatchProgressSource.MDBLIST;
   if (mdbScope) {
-    try {
-      await MdbListTracking.writeHistory(validItems, false, mdbScope);
-    } catch (error) {
-      succeeded = false;
-      console.warn("MDBList watched history write failed", error.code || error.message);
-    }
+    writes.push(
+      MdbListTracking.writeHistory(validItems, false, mdbScope).catch((error) => {
+        if (mdbListIsAuthoritative) {
+          succeeded = false;
+        }
+        console.warn("MDBList watched history write failed", error.code || error.message);
+      })
+    );
   }
-  if (activeProfileId() !== profileId) return;
   if (isTraktConnected()) {
-    try {
-      await writeTraktHistoryBatch(validItems, false);
-    } catch (error) {
-      console.warn("Trakt watched history write failed", error);
-    }
+    writes.push(
+      writeTraktHistoryBatch(validItems, false).catch((error) => {
+        console.warn("Trakt watched history write failed", error);
+      })
+    );
   }
+  await Promise.all(writes);
+  if (activeProfileId() !== profileId) return;
   return succeeded;
 }
 
@@ -619,6 +624,30 @@ function emitAddonWatchedEvents(items = [], action) {
       );
     }
   });
+}
+
+// Android TraktSnapshotProjection.showIdSiblings: when one alias belongs to
+// two watched shows it is ambiguous and must not collapse separate seasons.
+export function buildTraktShowIdSiblings(shows = []) {
+  const siblings = new Map();
+  (Array.isArray(shows) ? shows : []).forEach((show) => {
+    const keys = Array.from(watchedItemIdentityValues({ ...show, type: "series" })).filter(Boolean);
+    if (keys.length <= 1) return;
+    keys.forEach((key) => {
+      if (siblings.has(key)) {
+        const existing = siblings.get(key);
+        existing.clear();
+        existing.add("__ambiguous__");
+        return;
+      }
+      siblings.set(key, new Set(keys.filter((value) => value !== key)));
+    });
+  });
+  const result = {};
+  siblings.forEach((group, alias) => {
+    if (group.size) result[alias] = Array.from(group);
+  });
+  return result;
 }
 
 class WatchedItemsRepository {
@@ -900,6 +929,12 @@ class WatchedItemsRepository {
 
   async getRemoteTraktWatchedShows(options = {}) {
     return getTraktWatchedShows(options);
+  }
+
+  async getTraktShowIdSiblings() {
+    if (!shouldUseTrakt()) return {};
+    const shows = await getTraktWatchedShows().catch(() => []);
+    return buildTraktShowIdSiblings(shows);
   }
 }
 

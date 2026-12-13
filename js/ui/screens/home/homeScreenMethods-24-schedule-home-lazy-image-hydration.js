@@ -225,6 +225,7 @@ function getVidaaVerticalPrefetchNodes(screen, anchor, direction, plan) {
 import { getTvArtworkPixelRatio } from "../../../platform/tvRuntimePerformance.js";
 import { getArtworkEvictIdleMs, getArtworkEvictMarginPx, getDeviceMemoryGb } from "../../../platform/tvPerformancePolicy.js";
 import { TraktSettingsStore } from "../../../data/local/traktSettingsStore.js";
+import { isLiveContinueWatchingItem } from "./liveContinueWatching.js";
 
 export function createHomeScreenMethods24() {
   const HOME_BOUNDED_HYDRATION_PACE_QUIET_MS = 230;
@@ -1191,7 +1192,7 @@ export function createHomeScreenMethods24() {
           return;
         }
         const contentId = String(entry?.contentId || "").trim();
-        if (!contentId || inProgressSeriesIds.has(contentId)) {
+        if (!contentId || inProgressSeriesIds.has(contentId) || isLiveContinueWatchingItem(entry)) {
           return;
         }
         if (!isSeriesTypeForContinueWatching(entry?.contentType)) {

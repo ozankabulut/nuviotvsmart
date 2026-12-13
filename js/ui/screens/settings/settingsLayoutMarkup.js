@@ -171,6 +171,12 @@ export function renderLayoutMarkup(model) {
                     ? t("common.off", {}, "Off")
                     : t("layout_discover_location_in_search")
             })}
+            ${this.renderToggleRow({
+              focusKey: "layout:hideCalendar",
+              title: t("layout_hide_calendar", {}, "Hide Calendar"),
+              subtitle: t("layout_hide_calendar_sub", {}, "Remove Calendar from the sidebar."),
+              checked: Boolean(model.layout.hideCalendar)
+            })}
             ${!isModernLayout ? this.renderToggleRow({ focusKey: "layout:classicFocusGradient", title: t("layout_classic_focus_gradient"), subtitle: t("layout_classic_focus_gradient_sub"), checked: Boolean(model.layout.classicFocusGradientEnabled) }) : ""}
             ${
               !isModernLayout
@@ -180,7 +186,12 @@ export function renderLayoutMarkup(model) {
                     subtitle: t("settings.layout.posterLabels.subtitle"),
                     checked: Boolean(model.layout.posterLabelsEnabled)
                   })
-                : ""
+                : this.renderToggleRow({
+                    focusKey: "layout:modernPosterLabels",
+                    title: t("settings.layout.posterLabels.title"),
+                    subtitle: t("layout_modern_poster_labels_sub", {}, "Show the title and year under posters in Home rows."),
+                    checked: Boolean(model.layout.modernPosterLabelsEnabled)
+                  })
             }
             ${
               !isModernLayout
@@ -220,25 +231,38 @@ export function renderLayoutMarkup(model) {
         `;
 
   const continueWatchingEnabled = model.layout.continueWatchingEnabled !== false;
+  const episodeThumbnailsApply = model.layout.continueWatchingCardStyle !== "poster";
   const continueWatchingOptionsBody = continueWatchingEnabled
     ? `
             ${this.renderActionRow({ focusKey: "layout:continueWatchingCardStyle", title: t("layout_cw_card_style", {}, "Card style"), subtitle: t("layout_section_continue_watching_desc", {}, "Choose the Continue Watching card shape"), value: t(`layout_cw_card_style_${model.layout.continueWatchingCardStyle || "card"}`, {}, model.layout.continueWatchingCardStyle || "card") })}
             ${this.renderToggleRow({
               focusKey: "layout:useEpisodeThumbnailsInCw",
-              title: t("settings.layout.useEpisodeThumbnailsInCw.title", {}, "Use Episode Thumbnails"),
-              subtitle: t("settings.layout.useEpisodeThumbnailsInCw.subtitle", {}, "Show episode artwork in Continue Watching cards."),
+              title: episodeThumbnailsApply
+                ? t("layout_use_episode_thumbnails_cw", {}, "Use Episode Thumbnails")
+                : t("layout_use_episode_thumbnails_calendar", {}, "Use Episode Thumbnails in Calendar"),
+              subtitle: episodeThumbnailsApply
+                ? t("layout_use_episode_thumbnails_cw_sub", {}, "Show episode artwork in Continue Watching cards.")
+                : t(
+                    "layout_use_episode_thumbnails_calendar_sub",
+                    {},
+                    "Poster cards do not show episode thumbnails, so this applies only to the episode calendar. When disabled, uses backdrop."
+                  ),
               checked: model.layout.useEpisodeThumbnailsInCw !== false
             })}
             ${
               model.layout.useEpisodeThumbnailsInCw !== false
                 ? this.renderToggleRow({
                     focusKey: "layout:blurContinueWatchingNextUp",
-                    title: t("settings.layout.blurContinueWatchingNextUp.title", {}, "Blur Unwatched in Continue Watching"),
-                    subtitle: t(
-                      "settings.layout.blurContinueWatchingNextUp.subtitle",
-                      {},
-                      "Blur unwatched episode thumbnails in Continue Watching to avoid spoilers."
-                    ),
+                    title: episodeThumbnailsApply
+                      ? t("layout_blur_cw_next_up", {}, "Blur Unwatched in Continue Watching")
+                      : t("layout_blur_calendar", {}, "Blur Unwatched in Calendar"),
+                    subtitle: episodeThumbnailsApply
+                      ? t("layout_blur_cw_next_up_sub", {}, "Blur unwatched episode thumbnails in Continue Watching to avoid spoilers.")
+                      : t(
+                          "layout_blur_calendar_sub",
+                          {},
+                          "Poster cards do not show episode thumbnails, so this applies only to the episode calendar."
+                        ),
                     checked: Boolean(model.layout.blurContinueWatchingNextUp)
                   })
                 : ""
@@ -253,12 +277,24 @@ export function renderLayoutMarkup(model) {
               ),
               checked: model.layout.nextUpFromFurthestEpisode !== false
             })}
-            ${this.renderToggleRow({
-              focusKey: "layout:showUnairedNextUp",
-              title: t("settings.layout.showUnairedNextUp.title", {}, "Show Unaired Next Up Episodes"),
-              subtitle: t("settings.layout.showUnairedNextUp.subtitle", {}, "Allow upcoming episodes to appear in Continue Watching."),
-              checked: model.layout.showUnairedNextUp !== false
-            })}
+            ${
+              (this.renderToggleRow({
+                focusKey: "layout:showUnairedNextUp",
+                title: t("settings.layout.showUnairedNextUp.title", {}, "Show Unaired Next Up Episodes"),
+                subtitle: t("settings.layout.showUnairedNextUp.subtitle", {}, "Allow upcoming episodes to appear in Continue Watching."),
+                checked: model.layout.showUnairedNextUp !== false
+              }),
+              this.renderToggleRow({
+                focusKey: "layout:showPremieresInCw",
+                title: t("settings.layout.showPremieresInCw.title", {}, "Show Premieres in Continue Watching"),
+                subtitle: t(
+                  "settings.layout.showPremieresInCw.subtitle",
+                  {},
+                  "Show the first episode of new series from your library in Continue Watching."
+                ),
+                checked: model.layout.showPremieresInCw !== false
+              }))
+            }
             ${this.renderActionRow({
               focusKey: "layout:continueWatchingClickAction",
               title: t("layout_cw_click_action", {}, "On Select"),
@@ -447,6 +483,12 @@ export function renderLayoutMarkup(model) {
           <div class="settings-stack">
             ${this.renderActionRow({ focusKey: "layout:posterWidth", title: t("layout_card_width", {}, "Card width"), subtitle: t("layout_section_card_style_desc", {}, "Adjust poster card width"), value: String(model.layout.posterCardWidthDp) })}
             ${this.renderActionRow({ focusKey: "layout:posterRadius", title: t("layout_card_radius", {}, "Card corner radius"), subtitle: t("layout_section_card_style_desc", {}, "Adjust poster card corner radius"), value: String(model.layout.posterCardCornerRadiusDp) })}
+            ${this.renderToggleRow({
+              focusKey: "layout:showLibraryBadge",
+              title: t("settings.layout.showLibraryBadge.title", {}, 'Show "In Library" Badge'),
+              subtitle: t("settings.layout.showLibraryBadge.subtitle", {}, "Mark posters of titles in your library with a bookmark badge."),
+              checked: model.layout.showLibraryBadge !== false
+            })}
             ${this.renderToggleRow({ focusKey: "layout:cardDepthEnabled", title: t("settings_card_depth_enabled", {}, "Enable depth effect"), subtitle: t("settings_card_depth_description", {}, "Add edge light and sheen to image cards"), checked: Boolean(model.layout.cardDepthEnabled) })}
             ${
               model.layout.cardDepthEnabled

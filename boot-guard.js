@@ -10,6 +10,23 @@
   }
 
   var OVERLAY_ID = "nuvio-boot-error";
+  // The application shell is empty while authentication and profile locks load.
+  var splash = document.body && document.createElement("div");
+  if (splash) {
+    splash.id = "nuvio-startup-splash";
+    splash.setAttribute("aria-hidden", "true");
+    splash.innerHTML =
+      '<img src="assets/brand/app_logo_wordmark.png" data-theme-brand-wordmark alt="">';
+    document.body.appendChild(splash);
+  }
+
+  function removeSplash() {
+    if (splash && splash.parentNode) {
+      splash.parentNode.removeChild(splash);
+    }
+    splash = null;
+  }
+
   var COMPATIBILITY_INFO_TIMEOUT_MS = 1500;
   var DEFAULT_COMPATIBILITY_MESSAGES = {
     unsupported_device_title: "TV not supported",
@@ -95,6 +112,28 @@
     var userAgent = String((window.navigator && window.navigator.userAgent) || "");
     var match = userAgent.match(/(?:Chrome|Chromium)\/(\d{2,3})/i);
     return match ? Number(match[1] || 0) : 0;
+  }
+
+  // Must match compatibilityPolicy.chromiumVersion. Older engines cannot
+  // parse the modern bundle, so they get the ES5 build instead.
+  var MODERN_BUNDLE_MIN_CHROMIUM = 56;
+
+  function isLegacyBundleRuntime() {
+    var chromeMajor = parseChromeMajor();
+    if (chromeMajor > 0) {
+      return chromeMajor < MODERN_BUNDLE_MIN_CHROMIUM;
+    }
+    // An unknown TV engine is safer on the ES5 bundle: it parses on every
+    // supported runtime, while the modern bundle does not.
+    return true;
+  }
+
+  function resolveAppBundle() {
+    return isLegacyBundleRuntime() ? "app.bundle.legacy.js" : "app.bundle.js";
+  }
+
+  function resolveCoreJsBundle() {
+    return isLegacyBundleRuntime() ? "core-js.legacy.bundle.js" : "core-js.bundle.js";
   }
 
   function mergeDeviceInfo(target, source) {
@@ -329,6 +368,7 @@
       return;
     }
 
+    removeSplash();
     removeOverlay();
 
     overlay = document.createElement("div");
@@ -723,6 +763,23 @@
     document.body.appendChild(script);
   }
 
+  // Keep the bundle choice in the parser stream so the deferred scripts run
+  // in the same order as before the split (core-js, env, app).
+  function writeRuntimeScript(source, defer) {
+    if (active && document.readyState === "loading" && typeof document.write === "function") {
+      guard.stage("Loading " + source);
+      document.write(
+        '<script src="' +
+          source +
+          '"' +
+          (defer ? " defer" : "") +
+          ' onerror="window.NuvioBootGuard&&window.NuvioBootGuard.scriptFailed(this.src)"></script>'
+      );
+      return;
+    }
+    loadScript(source);
+  }
+
   function removeOverlay() {
     var overlay = document.getElementById(OVERLAY_ID);
     if (overlay && overlay.parentNode) {
@@ -735,6 +792,7 @@
       return;
     }
 
+    removeSplash();
     removeOverlay();
 
     var overlay = document.createElement("div");
@@ -833,12 +891,36 @@
       showError("A required startup file could not be loaded.", text(source), "BOOT-ASSET");
     },
 
-    ready: function ready() {
-      active = false;
-      removeOverlay();
+    isSplashVisible: function isSplashVisible() {
+      return !!splash && splash.style.opacity !== "0";
+    },
+
+    ready: function ready(waitForHome) {
+      if (active) {
+        active = false;
+        removeOverlay();
+      }
+      if (!waitForHome && guard.isSplashVisible()) {
+        splash.style.opacity = "0";
+        window.setTimeout(removeSplash, 400);
+      }
     },
 
     runCompatibilityGate: runCompatibilityGate,
+
+    resolveAppBundle: resolveAppBundle,
+
+    resolveCoreJsBundle: resolveCoreJsBundle,
+
+    isLegacyBundleRuntime: isLegacyBundleRuntime,
+
+    writeCoreJsScript: function writeCoreJsScript(defer) {
+      writeRuntimeScript(resolveCoreJsBundle(), defer);
+    },
+
+    writeAppBundleScript: function writeAppBundleScript(defer) {
+      writeRuntimeScript(resolveAppBundle(), defer);
+    },
 
     loadScript: loadScript,
 

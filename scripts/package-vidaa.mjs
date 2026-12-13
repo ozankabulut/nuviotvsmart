@@ -63,7 +63,9 @@ async function packageVidaa() {
   const shellFiles = [
     "index.html",
     "app.bundle.js",
+    "app.bundle.legacy.js",
     "core-js.bundle.js",
+    "core-js.legacy.bundle.js",
     "css/bundle.css",
     "nuvio.env.js",
     "boot-guard.js",
@@ -71,7 +73,8 @@ async function packageVidaa() {
   ];
   const shellHash = createHash("sha256").update(workerSource);
   for (const file of shellFiles) {
-    shellHash.update(file).update(await readFile(path.join(vidaaDistDir, file)));
+    const content = await readFile(path.join(vidaaDistDir, file)).catch(() => null);
+    if (content) shellHash.update(file).update(content);
   }
   const buildId = shellHash.digest("hex").slice(0, 16);
   const indexPath = path.join(vidaaDistDir, "index.html");
@@ -87,6 +90,30 @@ async function packageVidaa() {
       return `${prefix}${versionedAsset}${suffix}`;
     }
   );
+  // Upstream 1.5.9 writes the app and core-js bundle tags from boot-guard.js
+  // (legacy or modern by Chromium version), so index.html no longer names
+  // them. Version them inside the hashed boot-guard copy instead.
+  const runtimeBundles = [
+    "app.bundle.js",
+    "app.bundle.legacy.js",
+    "core-js.bundle.js",
+    "core-js.legacy.bundle.js"
+  ];
+  const bootGuardAlias = assetAliases.get("boot-guard.js");
+  let versionedBootGuard = null;
+  if (bootGuardAlias) {
+    versionedBootGuard = await readFile(path.join(vidaaDistDir, "boot-guard.js"), "utf8");
+    for (const bundle of runtimeBundles) {
+      const exists = await access(path.join(vidaaDistDir, bundle), fsConstants.R_OK)
+        .then(() => true)
+        .catch(() => false);
+      const quoted = JSON.stringify(bundle);
+      if (!exists || !versionedBootGuard.includes(quoted)) continue;
+      const versionedBundle = bundle.replace(/\.js$/, `.${buildId}.js`);
+      versionedBootGuard = versionedBootGuard.replaceAll(quoted, JSON.stringify(versionedBundle));
+      assetAliases.set(bundle, versionedBundle);
+    }
+  }
   let versionedWorker = workerSource.replace(
     /^var CACHE_NAME = "[^"]+";/m,
     `var CACHE_NAME = "nuvio-vidaa-${buildId}";`
@@ -107,7 +134,9 @@ async function packageVidaa() {
     writeFile(path.join(vidaaDistDir, "sw.js"), versionedWorker),
     cp(path.join(rootDir, "manifest.json"), path.join(vidaaDistDir, "manifest.json")),
     ...Array.from(assetAliases, ([asset, alias]) =>
-      cp(path.join(vidaaDistDir, asset), path.join(vidaaDistDir, alias))
+      asset === "boot-guard.js" && versionedBootGuard !== null
+        ? writeFile(path.join(vidaaDistDir, alias), versionedBootGuard)
+        : cp(path.join(vidaaDistDir, asset), path.join(vidaaDistDir, alias))
     )
   ]);
 

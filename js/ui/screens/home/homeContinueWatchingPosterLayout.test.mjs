@@ -129,4 +129,9 @@ test("unwatched episode stills are blurred like Android", async () => {
     !blurred({ episodeThumbnail: still }, { cardStyle: "poster" }),
     "poster style shows posters"
   );
+  const backdrop = "https://backdrops.example/tt1";
+  assert.ok(
+    !blurred({ episodeThumbnail: backdrop, backdrop }),
+    "series backdrop sent as the episode still"
+  );
 });

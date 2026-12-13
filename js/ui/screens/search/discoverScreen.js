@@ -17,6 +17,7 @@ import {
 import {
   buildWatchedTitleIdSet,
   isTitleItemWatched,
+  renderTitleStatusBadge,
   renderTitleWatchedBadge
 } from "../../components/watchedTitleBadge.js";
 import {
@@ -66,6 +67,7 @@ export {
   posterItemFromNode,
   buildWatchedTitleIdSet,
   isTitleItemWatched,
+  renderTitleStatusBadge,
   renderTitleWatchedBadge,
   activateLegacySidebarAction,
   bindRootSidebarEvents,

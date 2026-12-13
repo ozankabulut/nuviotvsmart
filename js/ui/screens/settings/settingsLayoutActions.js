@@ -160,6 +160,26 @@ export function registerLayoutActions(model) {
   this.actionMap.set("layout:showUnairedNextUp", () => {
     LayoutPreferences.set({ showUnairedNextUp: !LayoutPreferences.get().showUnairedNextUp });
   });
+  this.actionMap.set("layout:showPremieresInCw", () => {
+    LayoutPreferences.set({ showPremieresInCw: !LayoutPreferences.get().showPremieresInCw });
+  });
+  this.actionMap.set("layout:hideCalendar", () => {
+    LayoutPreferences.set({ hideCalendar: !LayoutPreferences.get().hideCalendar });
+  });
+  this.actionMap.set("layout:showLibraryBadge", () => {
+    const next = { showLibraryBadge: !LayoutPreferences.get().showLibraryBadge };
+    LayoutPreferences.set(next);
+    // Turning it on needs the library lookup before the next render.
+    if (next.showLibraryBadge) {
+      void import("../../../core/tracking/libraryBadgeIndex.js").then((module) =>
+        module.refreshLibraryBadgeIndex({ force: true }).then((changed) => {
+          if (changed) {
+            this.requestBackgroundRender?.();
+          }
+        })
+      );
+    }
+  });
   this.actionMap.set("layout:continueWatchingClickAction", () => {
     const options = [
       {
@@ -229,6 +249,9 @@ export function registerLayoutActions(model) {
     LayoutPreferences.set({
       homeImdbRatingsVisibility: current === "HIDE_ALL" ? "SHOW_ALL" : "HIDE_ALL"
     });
+  });
+  this.actionMap.set("layout:modernPosterLabels", () => {
+    LayoutPreferences.set({ modernPosterLabelsEnabled: !LayoutPreferences.get().modernPosterLabelsEnabled });
   });
   this.actionMap.set("layout:posterLabels", () => {
     LayoutPreferences.set({ posterLabelsEnabled: !LayoutPreferences.get().posterLabelsEnabled });

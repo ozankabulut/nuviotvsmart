@@ -410,6 +410,45 @@ export function aliasesForMedia(media = {}, mediaType = "shows") {
   return aliases;
 }
 
+// Android SimklSnapshotProjection.showIdSiblings: every alias of an entry
+// points at the other aliases of the same franchise, which lets the calendar
+// collapse seasons that Simkl serves as separate entries.
+export function buildSimklSiblings(snapshot = {}) {
+  const groups = new Map();
+  (Array.isArray(snapshot.entries) ? snapshot.entries : []).forEach((entry) => {
+    const media = mediaForEntry(entry);
+    if (!media) return;
+    const aliases = Array.from(aliasesForMedia(media, entry.mediaType));
+    if (aliases.length <= 1) return;
+    const group = new Set();
+    for (const alias of aliases) {
+      const existing = groups.get(alias);
+      if (!existing) continue;
+      existing.forEach((value) => group.add(value));
+    }
+    aliases.forEach((alias) => group.add(alias));
+    aliases.forEach((alias) => groups.set(alias, group));
+  });
+  const siblings = {};
+  groups.forEach((group, alias) => {
+    if (group.size <= 1) return;
+    siblings[alias] = Array.from(group).filter((value) => value !== alias);
+  });
+  return siblings;
+}
+
+export function isSimklDroppedForContent(snapshot = {}, contentId = "") {
+  const candidate = String(contentId || "")
+    .trim()
+    .toLowerCase();
+  if (!candidate) return false;
+  return (Array.isArray(snapshot.entries) ? snapshot.entries : []).some((entry) => {
+    if (!["hold", "dropped"].includes(entry.status)) return false;
+    const media = mediaForEntry(entry);
+    return Boolean(media && aliasesForMedia(media, entry.mediaType).has(candidate));
+  });
+}
+
 /**
  * True when the viewer still has episodes of `entry` ahead of them.
  *
@@ -658,7 +697,8 @@ function progressFromPlayback(session, snapshot) {
     tmdbId: Number(idValue(media.ids, "tmdb")) || null,
     source: "simkl_playback",
     updatedAt: parseDate(session.paused_at || session.watched_at, snapshot.lastSyncedAt),
-    positionMs: durationMs ? Math.round((durationMs * progress) / 100) : 0,
+    // Simkl keeps only a percentage: the player seeks to it on the stream's own duration.
+    positionMs: 0,
     durationMs,
     progressPercent: progress,
     profileId: activeProfileId(),
@@ -849,6 +889,15 @@ export const SimklSyncService = {
 
   isTrackedAsWatching(contentId, profileId) {
     return isTrackedAsWatching(getSnapshot(profileId), contentId);
+  },
+
+  isDroppedOrOnHold(contentId, profileId = activeProfileId()) {
+    return isSimklDroppedForContent(getSnapshot(profileId), contentId);
+  },
+
+  async getShowIdSiblings(profileId = activeProfileId()) {
+    await this.refresh().catch(() => false);
+    return buildSimklSiblings(getSnapshot(profileId));
   },
 
   async refresh({ force = false } = {}) {

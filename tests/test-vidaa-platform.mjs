@@ -255,8 +255,19 @@ console.log("=== Running Nuvio TV VIDAA Platform Tests ===");
 
   // Each build gets its own asset names and offline cache so the TV cannot
   // combine an old cached shell with new code.
-  const buildId = indexContent.match(/app\.bundle\.([0-9a-f]{16})\.js/)?.[1];
-  assert.ok(buildId, "index.html must reference a hashed app bundle");
+  // Upstream 1.5.9 loads the bundles from boot-guard.js, so the hashed
+  // boot-guard copy carries the hashed bundle names.
+  const buildId = indexContent.match(/boot-guard\.([0-9a-f]{16})\.js/)?.[1];
+  assert.ok(buildId, "index.html must reference a hashed boot guard");
+  const bootGuard = await fs.readFile(path.join(vidaaDistDir, `boot-guard.${buildId}.js`), "utf8");
+  assert.ok(
+    bootGuard.includes(`"app.bundle.${buildId}.js"`),
+    "boot guard must load the hashed app bundle"
+  );
+  assert.ok(
+    bootGuard.includes(`"app.bundle.legacy.${buildId}.js"`),
+    "boot guard must load the hashed legacy app bundle"
+  );
   const worker = await fs.readFile(path.join(vidaaDistDir, "sw.js"), "utf8");
   assert.ok(
     worker.includes(`var CACHE_NAME = "nuvio-vidaa-${buildId}";`),

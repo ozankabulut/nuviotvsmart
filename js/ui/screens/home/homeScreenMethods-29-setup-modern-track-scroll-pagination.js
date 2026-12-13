@@ -1,3 +1,4 @@
+import { posterLabelsEnabledForLayout } from "../../../data/local/layoutPreferences.js";
 import * as internals from "./homeScreenContext.js";
 import { registerHomeDomNodes } from "./homeDomUpdate.js";
 import { Platform } from "../../../platform/index.js";
@@ -76,7 +77,7 @@ export function createHomeScreenMethods29() {
           const currentItems = Array.isArray(rowPayload.items) ? rowPayload.items : [];
           const rowIndex = (this.rows || []).indexOf(rowData);
           const layoutPrefs = this.layoutPrefs || {};
-          const showPosterLabels = Boolean(layoutPrefs.showPosterLabels !== false);
+          const showPosterLabels = posterLabelsEnabledForLayout(layoutPrefs, "modern");
           const preferLandscape = Boolean(layoutPrefs.modernLandscapePostersEnabled);
           const chunkSize = Math.max(1, Number(this.getRowItemLimit?.() || HOME_MAX_ITEMS_PER_ROW_DEFAULT));
           const appendItemsToTrack = (itemsToAppend = [], startIndex = 0) => {

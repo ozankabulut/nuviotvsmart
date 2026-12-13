@@ -6,6 +6,7 @@ import {
   mdbPercentage,
   mdbIds,
   mdbMatches,
+  mdbIdsCompatible,
   mdbAliases,
   mdbContentId,
   mdbMedia,
@@ -523,6 +524,10 @@ export const MdbListTracking = {
     MdbListAccount.check(scope);
     return remappedProjection(this.getSnapshot());
   },
+  getShowIdSiblings() {
+    return projection(this.getSnapshot()).showIdSiblings || {};
+  },
+
   isHidden(contentId, season = null) {
     const snapshot = this.getSnapshot();
     const hidden = projection(snapshot).hiddenById.get(contentId);
@@ -572,7 +577,11 @@ export const MdbListTracking = {
         const parent = target.type === "movie" ? receipt.movie : (receipt.show ?? episode?.show);
         if (parent) {
           const media = mdbMedia(parent);
-          if (!mdbMatches(media.ids, target.media.ids)) invalidMdbTracking();
+          if (
+            !mdbMatches(media.ids, target.media.ids) &&
+            !mdbIdsCompatible(media.ids, target.media.ids)
+          )
+            invalidMdbTracking();
           target = {
             ...target,
             media: mergeMedia(media, target.media)

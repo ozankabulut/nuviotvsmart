@@ -7,7 +7,7 @@ export function createHomeScreenMethods14() {
 
   return {
     async activateFocusedPosterFlow(node, flowToken = Number(this.focusedPosterFlowToken || 0)) {
-      if (!this.isModernPosterNode(node) || !node.classList.contains("focused")) {
+      if (!this.isExpandablePosterNode(node) || !node.classList.contains("focused")) {
         return;
       }
       // Optional: the poster-flow harness and partial screens may not compose methods03.
@@ -21,7 +21,9 @@ export function createHomeScreenMethods14() {
       if (isVidaa && (!(await this.waitForVidaaHomeLoadingIdle(isCurrentVidaaFlow)) || !isCurrentVidaaFlow())) {
         return;
       }
-      if (this.isCollectionFolderNode(node)) {
+      // Android's Modern rows expand collection folders like catalog posters; Classic uses its
+      // own folder card, which only swaps the backdrop and the focus GIF.
+      if (this.isCollectionFolderNode(node) && this.layoutMode !== "modern") {
         this.collapseFocusedPoster(this.expandedPosterNode, {
           instant: true,
           preserveHeroMedia: this.shouldPreserveCollectionHeroMedia(node)
