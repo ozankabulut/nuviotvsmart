@@ -451,6 +451,9 @@
     <string name="advanced_clear_cw_cache_done">İzlemeye devam et önbelleği temizlendi</string>
     <string name="advanced_remember_last_profile">Son Profili Hatırla</string>
     <string name="advanced_remember_last_profile_subtitle">Uygulama açılışında profil seçme ekranını atlar</string>
+    <string name="advanced_section_startup">Başlangıç ve Çıkış</string>
+    <string name="appearance_startup_splash">Açılış Ekranı</string>
+    <string name="appearance_startup_splash_subtitle">Profil seçildikten sonra logoyu ve yükleme göstergesini göster</string>
     <string name="settings_debug">Hata Ayıklama</string>
     <string name="settings_debug_subtitle">Geliştirici araçları ve özellik bayrakları</string>
     <string name="settings_plugins_section_subtitle">Depoları, sağlayıcıları ve eklenti durumlarını yönetin</string>
@@ -3482,4 +3485,12 @@
     <string name="cw_airs_tomorrow_short">Yarın</string>
     <string name="cw_airs_in_days_short_one">%d gün sonra</string>
     <string name="cw_airs_in_days_short_other">%d gün sonra</string>
+    <string name="playback_section_stream_selection">Yayın Seçimi</string>
+    <string name="playback_section_stream_selection_desc">Oynat\'a bastığınızda yayının nasıl seçileceğini belirler.</string>
+    <string name="playback_section_up_next">Sıradaki</string>
+    <string name="playback_section_up_next_desc">Sonraki bölümü otomatik oynatma ve oynatma sonrası öneriler.</string>
+    <string name="playback_section_skip">Segment Atlama</string>
+    <string name="playback_section_skip_desc">Açılışları, özetleri ve jenerikleri atla.</string>
+    <string name="layout_section_sidebar">Kenar Çubuğu ve Gezinme</string>
+    <string name="layout_section_sidebar_desc">Kenar çubuğu stili ve Keşfet\'in nerede görüneceği.</string>
 </resources>

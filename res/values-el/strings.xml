@@ -458,6 +458,9 @@
     <string name="advanced_clear_cw_cache_done">Η προσωρινή μνήμη καθαρίστηκε</string>
     <string name="advanced_remember_last_profile">Απομνημόνευση τελευταίου προφίλ</string>
     <string name="advanced_remember_last_profile_subtitle">Απομνημόνευση του τελευταίου επιλεγμένου προφίλ κατά την εκκίνηση</string>
+    <string name="advanced_section_startup">Εκκίνηση &amp; έξοδος</string>
+    <string name="appearance_startup_splash">Οθόνη εκκίνησης</string>
+    <string name="appearance_startup_splash_subtitle">Εμφάνιση λογοτύπου και ένδειξης φόρτωσης μετά την επιλογή προφίλ</string>
     <string name="settings_debug">Αποσφαλμάτωση</string>
     <string name="settings_debug_subtitle">Εργαλεία προγραμματιστή και σημαίες χαρακτηριστικών</string>
     <string name="settings_plugins_section_subtitle">Διαχείριση αποθετηρίων, παρόχων και καταστάσεων πρόσθετων</string>
@@ -3457,4 +3460,12 @@
     <string name="cw_airs_tomorrow_short">Αύριο</string>
     <string name="cw_airs_in_days_short_one">Σε %d ημέρα</string>
     <string name="cw_airs_in_days_short_other">Σε %d ημέρες</string>
+    <string name="playback_section_stream_selection">Επιλογή ροής</string>
+    <string name="playback_section_stream_selection_desc">Πώς επιλέγεται μια ροή όταν πατάτε αναπαραγωγή.</string>
+    <string name="playback_section_up_next">Επόμενο</string>
+    <string name="playback_section_up_next_desc">Αυτόματη αναπαραγωγή επόμενου επεισοδίου και προτάσεις μετά την αναπαραγωγή.</string>
+    <string name="playback_section_skip">Παράλειψη τμημάτων</string>
+    <string name="playback_section_skip_desc">Παράλειψη εισαγωγών, ανασκοπήσεων και τίτλων.</string>
+    <string name="layout_section_sidebar">Πλευρική μπάρα &amp; πλοήγηση</string>
+    <string name="layout_section_sidebar_desc">Στυλ πλευρικής μπάρας και πού εμφανίζεται η Ανακάλυψη.</string>
 </resources>

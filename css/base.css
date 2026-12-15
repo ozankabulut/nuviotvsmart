@@ -28,6 +28,7 @@
   --focus-bg: #303030;
   --border-color: #333333;
   --app-font-family: "Inter", "Segoe UI", Arial, var(--app-glyph-font-families, sans-serif);
+  --app-font-variation: "wght" 400, "opsz" 14;
   --tv-safe-gutter: 32px;
   --tv-safe-gutter: clamp(28px, 3vw, 56px);
   --tv-safe-gutter-wide: 40px;
@@ -66,6 +67,7 @@ body {
   font-size: var(--tv-body-text);
   color: var(--text-color);
   font-family: var(--app-font-family);
+  font-variation-settings: var(--app-font-variation);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -105,6 +107,62 @@ body {
 
 #nuvio-startup-splash .home-loading-spinner {
   margin-top: 80px;
+}
+
+/* Android TV LaunchAnimation (dp x2): icon 288dp, Lottie 352dp scaled up from
+   220dp over the first 42% of its 1.2s, loader 96dp below fading in 400ms later. */
+#nuvio-startup-splash.is-launch-intro {
+  background: #0d0d0d;
+}
+
+#nuvio-startup-splash .nuvio-launch-icon,
+#nuvio-startup-splash .nuvio-launch-animation {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+
+#nuvio-startup-splash.is-launch-intro .nuvio-launch-icon {
+  display: block;
+  width: 576px;
+  height: 576px;
+  margin: -288px 0 0 -288px;
+  transform: none;
+}
+
+#nuvio-startup-splash.is-launch-intro img[data-theme-brand-wordmark],
+#nuvio-startup-splash.is-launch-intro-playing .nuvio-launch-icon,
+#nuvio-startup-splash.is-launch-intro-done .nuvio-launch-icon {
+  display: none;
+}
+
+#nuvio-startup-splash.is-launch-intro .nuvio-launch-animation {
+  display: block;
+  width: 704px;
+  height: 704px;
+  margin: -352px 0 0 -352px;
+  transform: scale(0.625);
+}
+
+#nuvio-startup-splash.is-launch-intro-playing .nuvio-launch-animation,
+#nuvio-startup-splash.is-launch-intro-done .nuvio-launch-animation {
+  transform: scale(1);
+  transition: transform 504ms cubic-bezier(0.42, 0, 0.58, 1);
+}
+
+#nuvio-startup-splash.is-launch-intro .home-loading-spinner {
+  margin-top: 192px;
+  opacity: 0;
+}
+
+#nuvio-startup-splash.is-launch-intro-static .home-loading-spinner {
+  opacity: 1;
+}
+
+#nuvio-startup-splash.is-launch-intro-done .home-loading-spinner {
+  opacity: 1;
+  transition: opacity 300ms linear 400ms;
 }
 
 #app {

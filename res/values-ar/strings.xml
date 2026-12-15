@@ -1856,6 +1856,9 @@
     <string name="advanced_fast_horizontal_navigation_subtitle">زيادة سرعة تكرار أزرار الاتجاهات (D-pad) في الصفوف مع إبقاء تقييد التكرار مفعّلًا.</string>
     <string name="advanced_remember_last_profile">تذكر آخر ملف شخصي</string>
     <string name="advanced_remember_last_profile_subtitle">تذكر آخر ملف شخصي تم اختياره عند بدء التشغيل</string>
+    <string name="advanced_section_startup">بدء التشغيل والخروج</string>
+    <string name="appearance_startup_splash">شاشة البداية</string>
+    <string name="appearance_startup_splash_subtitle">إظهار الشعار ومؤشر التحميل بعد اختيار الملف الشخصي</string>
     <string name="advanced_section_cache">ذاكرة التخزين المؤقت</string>
     <string name="advanced_section_performance">الأداء والتنقل</string>
     <string name="appearance_settings_style">نمط الإعدادات</string>
@@ -3502,4 +3505,12 @@
     <string name="cw_airs_in_days_short_two">بعد يومين</string>
     <string name="cw_airs_in_days_short_few">بعد %d أيام</string>
     <string name="cw_airs_in_days_short_many">بعد %d يومًا</string>
+    <string name="playback_section_stream_selection">اختيار المصدر</string>
+    <string name="playback_section_stream_selection_desc">كيفية اختيار مصدر عند الضغط على زر تشغيل.</string>
+    <string name="playback_section_up_next">التالي</string>
+    <string name="playback_section_up_next_desc">التشغيل التلقائي للحلقة التالية والاقتراحات بعد التشغيل.</string>
+    <string name="playback_section_skip">تخطي المقاطع</string>
+    <string name="playback_section_skip_desc">تخطي المقدمات والملخصات وشارات النهاية.</string>
+    <string name="layout_section_sidebar">الشريط الجانبي والتنقل</string>
+    <string name="layout_section_sidebar_desc">نمط الشريط الجانبي وموضع ظهور استكشاف.</string>
 </resources>

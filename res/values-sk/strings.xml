@@ -458,6 +458,9 @@
     <string name="advanced_clear_cw_cache_done">Cache vymazaná</string>
     <string name="advanced_remember_last_profile">Zapamätať posledný profil</string>
     <string name="advanced_remember_last_profile_subtitle">Zapamätať posledný vybraný profil pri spustení</string>
+    <string name="advanced_section_startup">Spustenie a ukončenie</string>
+    <string name="appearance_startup_splash">Úvodná obrazovka pri spustení</string>
+    <string name="appearance_startup_splash_subtitle">Zobraziť logo a indikátor načítavania po výbere profilu</string>
     <string name="settings_debug">Debug</string>
     <string name="settings_debug_subtitle">Nástroje pre vývojárov a funkčné prepínače</string>
     <string name="settings_plugins_section_subtitle">Spravovať repozitáre, poskytovateľov a stavy pluginov</string>
@@ -3506,4 +3509,12 @@
     <string name="cw_airs_in_days_short_other">O %d dní</string>
     <string name="cw_airs_in_days_short_few">O %d dni</string>
     <string name="cw_airs_in_days_short_many">O %d dní</string>
+    <string name="playback_section_stream_selection">Výber streamu</string>
+    <string name="playback_section_stream_selection_desc">Spôsob výberu streamu po stlačení tlačidla prehrávania.</string>
+    <string name="playback_section_up_next">Nasleduje</string>
+    <string name="playback_section_up_next_desc">Automatické prehrávanie ďalšej epizódy a návrhy po dohraní.</string>
+    <string name="playback_section_skip">Preskakovanie segmentov</string>
+    <string name="playback_section_skip_desc">Preskakovanie úvodov, zhrnutí a záverečných titulkov.</string>
+    <string name="layout_section_sidebar">Bočný panel a navigácia</string>
+    <string name="layout_section_sidebar_desc">Štýl bočného panela a umiestnenie záložky Objaviť.</string>
 </resources>

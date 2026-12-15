@@ -482,6 +482,9 @@
     <string name="advanced_clear_cw_cache_done">ক্যাশে সাফ করা হয়েছে</string>
     <string name="advanced_remember_last_profile">শেষ প্রোফাইল মনে রাখুন</string>
     <string name="advanced_remember_last_profile_subtitle">স্টার্টআপে সর্বশেষ নির্বাচিত প্রোফাইল মনে রাখবেন</string>
+    <string name="advanced_section_startup">স্টার্টআপ এবং এক্সিট</string>
+    <string name="appearance_startup_splash">স্টার্টআপ স্প্ল্যাশ</string>
+    <string name="appearance_startup_splash_subtitle">প্রোফাইল সিলেক্ট করার পর লোগো এবং লোডিং ইন্ডিকেটর দেখান</string>
     <string name="settings_debug">ডিবাগ</string>
     <string name="settings_debug_subtitle">ডেভেলপার টুলস এবং ফিচার ফ্ল্যাগস</string>
     <string name="settings_plugins_section_subtitle">রিপোজিটরি, প্রোভাইডার এবং প্লাগিনের অবস্থা ম্যানেজ করুন</string>
@@ -3432,4 +3435,12 @@
     <string name="cw_airs_tomorrow_short">আগামীকাল</string>
     <string name="cw_airs_in_days_short_one">%d দিনের মধ্যে</string>
     <string name="cw_airs_in_days_short_other">%d দিনের মধ্যে</string>
+    <string name="playback_section_stream_selection">স্ট্রিম সিলেকশন</string>
+    <string name="playback_section_stream_selection_desc">আপনি প্লে চাপলে যেভাবে একটি স্ট্রিম বেছে নেওয়া হয়।</string>
+    <string name="playback_section_up_next">এরপর যা আছে</string>
+    <string name="playback_section_up_next_desc">পরবর্তী পর্বের অটো-প্লে এবং পোস্ট-প্লে সাজেশন।</string>
+    <string name="playback_section_skip">সেগমেন্ট স্কিপ করুন</string>
+    <string name="playback_section_skip_desc">ইন্ট্রো, রিক্যাপ এবং ক্রেডিট স্কিপ করুন।</string>
+    <string name="layout_section_sidebar">সাইডবার এবং নেভিগেশন</string>
+    <string name="layout_section_sidebar_desc">সাইডবার স্টাইল এবং Discover কোথায় দেখা যাবে।</string>
 </resources>
