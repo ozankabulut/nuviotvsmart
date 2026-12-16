@@ -11,8 +11,7 @@ var ASSETS = [
   "./assets/runtime/legacy-features.js",
   "./assets/runtime/plugin-worker.js",
   "./assets/brand/ic_splash_logo.webp",
-  "./assets/brand/splash.json",
-  "./assets/libs/lottie_light.min.js",
+  "./assets/brand/splash.webp",
   "./assets/libs/qrcode-generator.js",
   "./assets/libs/quickjs-emscripten.global.js",
   "./assets/libs/ass.min.js",
@@ -112,8 +111,7 @@ self.addEventListener("fetch", function (e) {
     req.destination === "style" ||
     req.destination === "font" ||
     req.destination === "image" ||
-    /\.(html|js|css|wasm)(\?|$)/i.test(req.url) ||
-    /\/assets\/brand\/splash\.json(\?|$)/i.test(req.url);
+    /\.(html|js|css|wasm)(\?|$)/i.test(req.url);
 
   if (isAppShellRequest) {
     e.respondWith(

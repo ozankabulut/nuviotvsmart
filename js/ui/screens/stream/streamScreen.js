@@ -6,6 +6,7 @@ import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
 import { isWatchProgressInProgress } from "../../../domain/model/watchProgress.js";
 import { PlayerSettingsStore } from "../../../data/local/playerSettingsStore.js";
+import { TorrentSettingsStore } from "../../../data/local/torrentSettingsStore.js";
 import { StreamPreferencesStore } from "../../../data/local/streamPreferencesStore.js";
 import { PluginManager } from "../../../core/player/pluginManager.js";
 import {
@@ -43,6 +44,7 @@ import {
   hasFailedAddonLogo,
   normalizeAddonLogoLookup,
   normalizeAddonLogoUrl,
+  resolveStreamLogo,
   preloadAddonLogoImages,
   preloadAddonLogoUrls,
   rememberAddonLogoLookup,
@@ -62,6 +64,7 @@ import {
 } from "../../../core/streams/streamBadgeRules.js";
 import { normalizeMathematicalAlphanumericSymbols } from "../../../core/streams/streamDisplayText.js";
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
+import { NuvioDialog } from "../../components/nuvioDialog.js";
 import {
   buildStreamVirtualModel,
   findStreamVirtualIndex,
@@ -93,6 +96,7 @@ export {
   watchProgressRepository,
   isWatchProgressInProgress,
   PlayerSettingsStore,
+  TorrentSettingsStore,
   StreamPreferencesStore,
   PluginManager,
   PLUGIN_REPOSITORY_TYPES,
@@ -119,6 +123,7 @@ export {
   hasFailedAddonLogo,
   normalizeAddonLogoLookup,
   normalizeAddonLogoUrl,
+  resolveStreamLogo,
   preloadAddonLogoImages,
   preloadAddonLogoUrls,
   rememberAddonLogoLookup,
@@ -135,6 +140,7 @@ export {
   normalizeStreamBadgeRules,
   normalizeMathematicalAlphanumericSymbols,
   renderLoadingIndicator,
+  NuvioDialog,
   buildStreamVirtualModel,
   findStreamVirtualIndex,
   getStreamScrollTopForIndex,

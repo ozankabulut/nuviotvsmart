@@ -348,6 +348,12 @@ html.vidaa-tv #nuvio-startup-splash {
   overflow: hidden;
 }
 
+html.vidaa-tv #nuvio-startup-splash.is-launch-intro .nuvio-launch-icon,
+html.vidaa-tv #nuvio-startup-splash.is-launch-intro-playing .nuvio-launch-animation,
+html.vidaa-tv #nuvio-startup-splash.is-launch-intro-done .nuvio-launch-animation {
+  width: 512px;
+}
+
 html.vidaa-tv .settings-dialog-backdrop {
   width: 1920px;
   height: 1080px;

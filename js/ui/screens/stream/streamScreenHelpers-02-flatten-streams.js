@@ -201,7 +201,6 @@ export function getAddonBadgeLabel(name = "") {
     .join("");
   return letters;
 }
-
 export async function ensureAddonLogoImageProxyReady() {
   if (!Environment.isWebOS()) {
     return false;

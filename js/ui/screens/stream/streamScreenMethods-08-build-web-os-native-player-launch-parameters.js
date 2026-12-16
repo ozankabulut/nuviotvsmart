@@ -11,9 +11,8 @@ export function createStreamScreenMethods08() {
     contentTextDirection,
     getCachedAddonLogoDisplayUrl,
     hasFailedAddonLogo,
-    normalizeAddonLogoUrl,
     requestAddonLogo,
-    resolveAddonLogo,
+    resolveStreamLogo,
     Environment,
     WebOsLunaService,
     renderLoadingIndicator,
@@ -22,7 +21,6 @@ export function createStreamScreenMethods08() {
     escapeHtml,
     buildWebOsDlnaProtocolInfo,
     normalizeExternalLaunchFileName,
-    getAddonBadgeLabel,
     getStreamHeadline,
     getStreamDescriptionLines,
     renderStreamBadges,
@@ -225,7 +223,7 @@ export function createStreamScreenMethods08() {
       if (showAddonLogo) {
         const addonName = stream.addonName || "Addon";
         const readableAddonName = readableStreamText(addonName, Environment);
-        const addonLogoUrl = normalizeAddonLogoUrl(stream.addonLogo) || resolveAddonLogo(stream.addonName, this.addonLogoLookup);
+        const addonLogoUrl = resolveStreamLogo(stream, this.addonLogoLookup);
         const cachedAddonLogoUrl = getCachedAddonLogoDisplayUrl(addonLogoUrl);
         let displayAddonLogoUrl = cachedAddonLogoUrl || "";
         if (addonLogoUrl && !displayAddonLogoUrl && !hasFailedAddonLogo(addonLogoUrl)) {
@@ -234,18 +232,12 @@ export function createStreamScreenMethods08() {
             displayAddonLogoUrl = getCachedAddonLogoDisplayUrl(addonLogoUrl);
           }
         }
-        const addonBadgeLabel = escapeHtml(getAddonBadgeLabel(stream.addonName || ""));
-        // Tizen fast path: the old branch forced eager+sync decode on
-        // constrained runtimes (a decode storm mid-transition). Lazy+async
-        // everywhere: near-viewport logos still resolve immediately.
-        const addonLogoLoading = "lazy";
-        const addonLogoDecoding = "async";
         const addonBadge = displayAddonLogoUrl
-          ? `<img src="${escapeHtml(displayAddonLogoUrl)}" alt="${escapeHtml(readableAddonName)}" data-addon-logo="${escapeHtml(addonLogoUrl)}" decoding="${addonLogoDecoding}" loading="${addonLogoLoading}" referrerpolicy="no-referrer" /><span hidden>${addonBadgeLabel}</span>`
-          : `<span>${addonBadgeLabel}</span>`;
+          ? `<div class="stream-route-addon-badge"><img src="${escapeHtml(displayAddonLogoUrl)}" alt="" data-addon-logo="${escapeHtml(addonLogoUrl)}" decoding="async" loading="lazy" referrerpolicy="no-referrer" /></div>`
+          : "";
         addonIdentity = `
               <div class="stream-route-card-side">
-                <div class="stream-route-addon-badge">${addonBadge}</div>
+                ${addonBadge}
                 <div class="stream-route-addon-name" dir="${contentTextDirection(readableAddonName)}">${escapeHtml(readableAddonName)}</div>
               </div>`;
       }
