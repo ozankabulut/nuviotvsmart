@@ -69,7 +69,10 @@ async function packageVidaa() {
     "css/bundle.css",
     "nuvio.env.js",
     "boot-guard.js",
-    "assets/runtime/legacy-features.js"
+    "assets/runtime/legacy-features.js",
+    "assets/brand/ic_splash_logo.webp",
+    "assets/brand/splash.json",
+    "assets/libs/lottie_light.min.js"
   ];
   const shellHash = createHash("sha256").update(workerSource);
   for (const file of shellFiles) {

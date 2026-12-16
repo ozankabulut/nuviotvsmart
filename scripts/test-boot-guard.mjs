@@ -390,7 +390,9 @@ test("TVs confirmed slow and old engines show the icon without loading the playe
   const cases = [
     { userAgent: MODERN_TV, storage: { "nuvio.tvMeasuredTier": JSON.stringify(slow) } },
     { userAgent: MODERN_TV, storage: { "nuvio.debug.forceTvTier": "constrained" } },
-    { userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 3.0) Chrome/47.0.2526.69 TV Safari/537.36" }
+    { userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 3.0) Chrome/47.0.2526.69 TV Safari/537.36" },
+    { userAgent: MODERN_TV, extraWindow: { __NUVIO_PLATFORM__: "vidaa" } },
+    { userAgent: "Mozilla/5.0 (Linux; Hisense VIDAA) Chrome/88.0.4324.182 Safari/537.36" }
   ];
   for (const options of cases) {
     const { document, guard, requests } = createHarness({ launchIntro: true, ...options });

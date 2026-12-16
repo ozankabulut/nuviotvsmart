@@ -81,8 +81,8 @@ export function createPlayerScreenMethods73() {
           deferRemoveMs: ENGINEFS_NAVIGATION_CLEANUP_GRACE_MS
         });
         this.cancelSeekPreview({ commit: false });
-        this.clearVidaaRestoreRetryTimer();
-        this.stopVidaaAudioCheck();
+        this.clearVidaaRestoreRetryTimer?.();
+        this.stopVidaaAudioCheck?.();
         this.dismissPauseOverlay();
         this.clearSubtitleDelayOverlayTimer();
         this.subtitleDelayOverlayVisible = false;

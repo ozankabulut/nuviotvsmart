@@ -342,6 +342,12 @@ html.vidaa-tv .qr-card {
   margin: 0 auto;
 }
 
+html.vidaa-tv #nuvio-startup-splash {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+}
+
 html.vidaa-tv .settings-dialog-backdrop {
   width: 1920px;
   height: 1080px;
@@ -898,7 +904,8 @@ html.vidaa-tv .trakt-route-shell .settings-trakt-panel {
   gap: 44px;
 }
 
-html.vidaa-tv .trakt-route-shell .settings-tracking-panel {
+html.vidaa-tv .trakt-route-shell .settings-tracking-panel,
+html.vidaa-tv .settings-trakt-panel.settings-tracking-panel {
   gap: 20px;
 }
 

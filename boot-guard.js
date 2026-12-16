@@ -90,7 +90,7 @@
       if (forcedTier === "full") {
         return "animate";
       }
-      if (forcedTier === "constrained" || isLegacyBundleRuntime()) {
+      if (forcedTier === "constrained" || isLegacyBundleRuntime() || isVidaaRuntime()) {
         return "static";
       }
       var measured = JSON.parse(storage.getItem("nuvio.tvMeasuredTier") || "null");
@@ -337,6 +337,21 @@
   // Must match compatibilityPolicy.chromiumVersion. Older engines cannot
   // parse the modern bundle, so they get the ES5 build instead.
   var MODERN_BUNDLE_MIN_CHROMIUM = 56;
+
+  function isVidaaRuntime() {
+    var ua = String((window.navigator && window.navigator.userAgent) || "").toLowerCase();
+    return Boolean(
+      window.__NUVIO_PLATFORM__ === "vidaa" ||
+      window.Hisense_GetOSVersion ||
+      window.Hisense_GetFirmWareVersion ||
+      window.Hisense_installApp ||
+      window.Hisense_Exit ||
+      window.omi_platform ||
+      window.opera_omi ||
+      ua.indexOf("vidaa") !== -1 ||
+      ua.indexOf("hisense") !== -1
+    );
+  }
 
   function isLegacyBundleRuntime() {
     var chromeMajor = parseChromeMajor();

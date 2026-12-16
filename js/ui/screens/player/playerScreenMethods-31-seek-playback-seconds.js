@@ -69,7 +69,7 @@ export function createPlayerScreenMethods31() {
         return;
       }
       this.pendingPlaybackRestore = null;
-      this.clearVidaaRestoreRetryTimer();
+      this.clearVidaaRestoreRetryTimer?.();
       const currentSeconds = this.getPlaybackCurrentSeconds();
       this.startupPlaybackBaselineSeconds = Number.isFinite(currentSeconds) ? currentSeconds : null;
       this.startupPlaybackHasAdvanced = false;
@@ -87,7 +87,7 @@ export function createPlayerScreenMethods31() {
       }
       this.vidaaRestoreRetryTimer = setInterval(() => {
         if (!this.pendingPlaybackRestore) {
-          this.clearVidaaRestoreRetryTimer();
+          this.clearVidaaRestoreRetryTimer?.();
           return;
         }
         this.attemptPendingPlaybackRestore();
@@ -106,7 +106,7 @@ export function createPlayerScreenMethods31() {
       }
       const isVidaa = Platform.isVidaa();
       if (isVidaa) {
-        this.startVidaaRestoreRetryTimer();
+        this.startVidaaRestoreRetryTimer?.();
       }
 
       // The outgoing AVPlay session still reports the saved position while

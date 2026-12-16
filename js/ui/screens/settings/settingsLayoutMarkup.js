@@ -281,24 +281,22 @@ export function renderLayoutMarkup(model) {
               ),
               checked: model.layout.nextUpFromFurthestEpisode !== false
             })}
-            ${
-              (this.renderToggleRow({
-                focusKey: "layout:showUnairedNextUp",
-                title: t("settings.layout.showUnairedNextUp.title", {}, "Show Unaired Next Up Episodes"),
-                subtitle: t("settings.layout.showUnairedNextUp.subtitle", {}, "Allow upcoming episodes to appear in Continue Watching."),
-                checked: model.layout.showUnairedNextUp !== false
-              }),
-              this.renderToggleRow({
-                focusKey: "layout:showPremieresInCw",
-                title: t("settings.layout.showPremieresInCw.title", {}, "Show Premieres in Continue Watching"),
-                subtitle: t(
-                  "settings.layout.showPremieresInCw.subtitle",
-                  {},
-                  "Show the first episode of new series from your library in Continue Watching."
-                ),
-                checked: model.layout.showPremieresInCw !== false
-              }))
-            }
+            ${this.renderToggleRow({
+              focusKey: "layout:showUnairedNextUp",
+              title: t("settings.layout.showUnairedNextUp.title", {}, "Show Unaired Next Up Episodes"),
+              subtitle: t("settings.layout.showUnairedNextUp.subtitle", {}, "Allow upcoming episodes to appear in Continue Watching."),
+              checked: model.layout.showUnairedNextUp !== false
+            })}
+            ${this.renderToggleRow({
+              focusKey: "layout:showPremieresInCw",
+              title: t("settings.layout.showPremieresInCw.title", {}, "Show Premieres in Continue Watching"),
+              subtitle: t(
+                "settings.layout.showPremieresInCw.subtitle",
+                {},
+                "Show the first episode of new series from your library in Continue Watching."
+              ),
+              checked: model.layout.showPremieresInCw !== false
+            })}
             ${this.renderActionRow({
               focusKey: "layout:continueWatchingClickAction",
               title: t("layout_cw_click_action", {}, "On Select"),
