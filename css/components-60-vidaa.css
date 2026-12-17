@@ -1041,9 +1041,30 @@ html.vidaa-tv.modern-sidebar-blur-capable
 html.vidaa-tv .modern-sidebar-pill-chip,
 html.vidaa-tv .series-episode-card,
 html.vidaa-tv .series-stream-panel,
-html.vidaa-tv .stream-route-panel-shell {
+html.vidaa-tv .stream-route-panel-shell,
+html.vidaa-tv .nuvio-dialog-backdrop,
+html.vidaa-tv .nuvio-dialog,
+html.vidaa-tv .player-pause-overlay,
+html.vidaa-tv .player-stats-hud,
+html.vidaa-tv .detail-trailer-control-bar,
+html.vidaa-tv .settings-trakt-card,
+html.vidaa-tv .settings-layout-badge {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+/* Keep Settings, dialogs, and player/menu transitions snappy on VIDAA TV GPUs. */
+html.vidaa-tv .nuvio-dialog-backdrop,
+html.vidaa-tv .nuvio-dialog,
+html.vidaa-tv .settings-nav-item,
+html.vidaa-tv .settings-row,
+html.vidaa-tv .settings-action-row,
+html.vidaa-tv .settings-toggle-row,
+html.vidaa-tv .player-controls-overlay,
+html.vidaa-tv .player-stats-hud,
+html.vidaa-tv .home-row.home-modern-row {
+  transition: none !important;
+  animation: none !important;
 }
 
 html.vidaa-tv .home-screen-shell.home-layout-modern .home-hero-backdrop,
