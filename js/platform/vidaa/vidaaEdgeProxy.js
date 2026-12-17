@@ -1,6 +1,21 @@
 import { VIDAA_PROXY_TOKEN, VIDAA_PROXY_URL } from "../../config.js";
 
-const DEFAULT_RESOLVE_TIMEOUT_MS = 4500;
+const DEFAULT_RESOLVE_TIMEOUT_MS = 15000;
+
+function isKnownHlsEndpoint(rawUrl = "", sourceType = "") {
+  if (/mpegurl/i.test(String(sourceType || ""))) return true;
+  try {
+    const pathname = new URL(rawUrl).pathname.toLowerCase();
+    return (
+      pathname.endsWith(".m3u8") ||
+      pathname.endsWith(".m3u") ||
+      pathname === "/rtv" ||
+      pathname === "/hls"
+    );
+  } catch {
+    return /\.m3u8(?:$|\?)|\/(?:rtv|hls)(?:\?|$)/i.test(String(rawUrl || ""));
+  }
+}
 
 export function getVidaaEdgeProxyConfig() {
   const runtimeEnv = globalThis.__NUVIO_ENV__ || {};
@@ -110,6 +125,21 @@ export async function resolveVidaaEdgePlayback(
     return null;
   }
 
+  // Known HLS endpoints with browser-restricted headers (e.g. RecTV /rtv with
+  // User-Agent + Referer) skip /resolve to avoid a second cold playlist scan
+  // and enable segment proxying immediately so segments carry required headers
+  // and clean single-value CORS.
+  if (restrictedHeaders && isKnownHlsEndpoint(rawUrl, sourceType)) {
+    return {
+      url: buildVidaaEdgeUrl("/hls", rawUrl, requestHeaders, { proxySegments: true }),
+      resolvedUrl: rawUrl,
+      sourceType: "application/vnd.apple.mpegurl",
+      preferEngine: "hls.js",
+      mode: "hls-manifest-segments",
+      redirected: false
+    };
+  }
+
   const resolveUrl = buildVidaaEdgeUrl("/resolve", rawUrl, requestHeaders);
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -133,12 +163,15 @@ export async function resolveVidaaEdgePlayback(
     const hasHeaders = Object.keys(requestHeaders || {}).length > 0;
 
     if (isHls) {
+      const needsSegmentProxy = Boolean(restrictedHeaders) || data?.directOk === false;
       return {
-        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders, { proxySegments: false }),
+        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders, {
+          proxySegments: needsSegmentProxy
+        }),
         resolvedUrl: finalUrl,
         sourceType: "application/vnd.apple.mpegurl",
         preferEngine: "hls.js",
-        mode: "hls-manifest",
+        mode: needsSegmentProxy ? "hls-manifest-segments" : "hls-manifest",
         redirected
       };
     }

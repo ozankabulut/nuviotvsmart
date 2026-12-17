@@ -343,7 +343,7 @@ export function createPlayerControllerMethods18() {
           }
         }
 
-        if (Platform.isVidaa()) {
+        if (!Platform.isTizen() && !Platform.isWebOS()) {
           const edgeResolution = await resolveVidaaEdgePlayback(playbackUrl, {
             requestHeaders,
             sourceType,

@@ -122,10 +122,30 @@ for (const bad of [
     assert.equal(directRes.url, "https://cdn.example.test/final.mp4");
     assert.equal(directRes.mode, "redirect-resolved");
 
-    // HLS stream -> /hls manifest proxy with seg=0 and preferEngine hls.js, upgradeable to seg=1.
+    // Known HLS endpoint with restricted headers (RecTV /rtv) skips /resolve and goes straight to seg=1.
+    let resolveCalledForRtv = false;
+    const rtvRes = await resolveVidaaEdgePlayback(
+      "https://tr-addon.vercel.app/rtv?u=https%3A%2F%2Fload.prectv63.lol%2Fa.m3u8&s=abc",
+      {
+        requestHeaders: { "User-Agent": "app okhttp/4.12.0", Referer: "https://a.psrectv80.xyz/" },
+        restrictedHeaders: true,
+        fetchImpl: async () => {
+          resolveCalledForRtv = true;
+          throw new Error("should not call /resolve");
+        }
+      }
+    );
+    assert.equal(
+      resolveCalledForRtv,
+      false,
+      "known HLS endpoint with restricted headers must skip /resolve"
+    );
+    assert.equal(rtvRes.preferEngine, "hls.js");
+    assert.equal(rtvRes.mode, "hls-manifest-segments");
+    assert.equal(new URL(rtvRes.url).searchParams.get("seg"), "1");
+
+    // Plain HLS stream without restricted headers -> /hls manifest proxy with seg=0, upgradeable to seg=1.
     const hlsRes = await resolveVidaaEdgePlayback("https://addon.example.test/live.m3u8", {
-      requestHeaders: { Referer: "https://site.example.test/" },
-      restrictedHeaders: true,
       fetchImpl: async () => ({
         ok: true,
         json: async () => ({
@@ -133,7 +153,7 @@ for (const bad of [
           status: 200,
           contentType: "application/vnd.apple.mpegurl",
           isHls: true,
-          directOk: false,
+          directOk: true,
           redirected: true
         })
       })
