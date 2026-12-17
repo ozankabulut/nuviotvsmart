@@ -4,6 +4,11 @@ import {
   decideVidaaSourceFailureReaction,
   isVidaaFailoverMediaError
 } from "../../../platform/vidaa/vidaaAutoPlayFailover.js";
+import { timeRangesToArray } from "../../../platform/vidaa/vidaaBufferGap.js";
+import {
+  createVidaaFreezeWatchdogState,
+  evaluateVidaaFreezeWatchdog
+} from "../../../platform/vidaa/vidaaFreezeWatchdog.js";
 import { nextVidaaStallRestarts } from "../../../platform/vidaa/vidaaStallRestart.js";
 
 // VIDAA: every "this source cannot play here" ends the same way. Auto-play moves on to
@@ -141,6 +146,90 @@ export function createPlayerScreenVidaaSourceFailureMethods() {
       }
       this.markPlaybackSourceFailed(this.activePlaybackUrl, candidate);
       return this.tryVidaaAutoPlayNextSource(candidate, { mediaErrorCode });
+    },
+
+    resetVidaaFreezeWatchdog({ clearRestartCooldown = false } = {}) {
+      this.vidaaFreezeWatchdogState = createVidaaFreezeWatchdogState();
+      if (clearRestartCooldown) {
+        this.lastVidaaFreezeRestartAt = 0;
+      }
+    },
+
+    restartVidaaFrozenPlayback(reason = "stall") {
+      if (!Environment.isVidaa() || !this.activePlaybackUrl) {
+        return false;
+      }
+      const now = Date.now();
+      if (this.lastVidaaFreezeRestartAt && now - this.lastVidaaFreezeRestartAt < 5000) {
+        return false;
+      }
+      const stalledPlaybackUrl = this.activePlaybackUrl;
+      const sourceCandidate =
+        this.getStreamCandidateByUrl?.(stalledPlaybackUrl) || this.getCurrentStreamCandidate?.();
+      const attempt = this.claimVidaaPlaybackRestart(stalledPlaybackUrl);
+      if (attempt) {
+        this.lastVidaaFreezeRestartAt = now;
+        this.vidaaFreezeWatchdogState = createVidaaFreezeWatchdogState();
+        console.warn("Playback stalled on VIDAA; restarting the current source", {
+          attempt,
+          reason,
+          engine: PlayerController.playbackEngine
+        });
+        void this.playStreamByUrl(stalledPlaybackUrl, {
+          preservePlaybackState: true,
+          resetSilentAudioState: false,
+          sourceCandidate
+        });
+        return true;
+      }
+      console.warn("VIDAA stall restart limit reached; failing over to next source", {
+        reason,
+        url: stalledPlaybackUrl
+      });
+      this.vidaaFreezeWatchdogState = createVidaaFreezeWatchdogState();
+      this.markPlaybackSourceFailed?.(stalledPlaybackUrl, sourceCandidate);
+      return Boolean(this.tryVidaaAutoPlayNextSource?.(sourceCandidate, {}));
+    },
+
+    checkVidaaPlaybackFreeze(currentSeconds = this.getPlaybackCurrentSeconds()) {
+      const video = PlayerController.video;
+      if (!Environment.isVidaa() || !this.activePlaybackUrl || !video) {
+        return false;
+      }
+      if (!this.vidaaFreezeWatchdogState) {
+        this.vidaaFreezeWatchdogState = createVidaaFreezeWatchdogState();
+      }
+      const startupPending = Number(currentSeconds || 0) <= 0 && Number(video.readyState || 0) < 2;
+      const decision = evaluateVidaaFreezeWatchdog(this.vidaaFreezeWatchdogState, {
+        now: Date.now(),
+        currentSeconds,
+        paused:
+          Boolean(video.paused) ||
+          Boolean(this.paused) ||
+          startupPending ||
+          Boolean(this.pendingPlaybackRestore),
+        ended: Boolean(video.ended),
+        seeking: Boolean(video.seeking || this.seeking),
+        bufferedRanges: timeRangesToArray(video.buffered)
+      });
+      if (decision.action === "seek_gap") {
+        console.warn("Buffer hole detected on VIDAA mid-playback; jumping ahead", {
+          targetTime: decision.targetTime,
+          stalledMs: decision.stalledMs
+        });
+        try {
+          video.currentTime = decision.targetTime;
+          video.play?.();
+          this.markPlaybackProgress?.();
+          return true;
+        } catch (_) {
+          // Fall through to stall restart on next tick if seek fails.
+        }
+      }
+      if (decision.action === "restart") {
+        return this.restartVidaaFrozenPlayback("watchdog");
+      }
+      return false;
     }
   };
 }

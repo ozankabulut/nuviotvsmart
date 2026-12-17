@@ -57,7 +57,15 @@ export function createPlayerScreenMethods38() {
             return;
           }
         }
-        if (readyState >= 3 && !startup) {
+        const currentTimeAtStallCheck = Number(this.getPlaybackCurrentSeconds?.() ?? PlayerController.video?.currentTime ?? 0);
+        const vidaaFrozenAtReadyState =
+          Environment.isVidaa() &&
+          !this.pendingPlaybackRestore &&
+          !this.startupAudioGateActive &&
+          !this.seeking &&
+          Number.isFinite(this.bufferingSpinnerBaselineSeconds) &&
+          currentTimeAtStallCheck < this.bufferingSpinnerBaselineSeconds + 0.25;
+        if (readyState >= 3 && !startup && !vidaaFrozenAtReadyState) {
           this.loadingVisible = false;
           this.bufferingActive = false;
           this.clearBufferingSpinnerTimer?.();
@@ -134,7 +142,7 @@ export function createPlayerScreenMethods38() {
         }
 
         const currentPlaybackEngine = String(PlayerController.playbackEngine || "");
-        const playbackEngineValidated = !startup && this.isPlaybackEngineValidated();
+        const playbackEngineValidated = !startup && Boolean(this.isPlaybackEngineValidated?.());
         let skipAutomaticPlaybackRecovery = false;
 
         if (playbackEngineValidated) {
@@ -159,9 +167,12 @@ export function createPlayerScreenMethods38() {
             return;
           }
           // The current engine has already proven that it can play this source.
-          // Do not switch engines after a later rebuffer; let the existing error
-          // presentation handle a failed same-engine recovery.
-          skipAutomaticPlaybackRecovery = true;
+          // Do not switch engines after a later rebuffer; on non-VIDAA let the
+          // existing error presentation handle a failed same-engine recovery,
+          // while VIDAA keeps bounded stall restart and source failover active.
+          if (!Environment.isVidaa()) {
+            skipAutomaticPlaybackRecovery = true;
+          }
         }
 
         const recoverableHlsPlaybackStall =
@@ -297,20 +308,26 @@ export function createPlayerScreenMethods38() {
         }
 
         if (Environment.isVidaa() && !skipAutomaticPlaybackRecovery) {
-          const attempt = this.claimVidaaPlaybackRestart(this.activePlaybackUrl);
-          if (attempt) {
-            const stalledPlaybackUrl = this.activePlaybackUrl;
-            const sourceCandidate = this.getStreamCandidateByUrl(stalledPlaybackUrl) || this.getCurrentStreamCandidate();
-            console.warn("Playback stalled on VIDAA; restarting the current source", {
-              attempt,
-              engine: PlayerController.playbackEngine
-            });
-            void this.playStreamByUrl(stalledPlaybackUrl, {
-              preservePlaybackState: true,
-              resetSilentAudioState: false,
-              sourceCandidate
-            });
-            return;
+          if (typeof this.restartVidaaFrozenPlayback === "function") {
+            if (this.restartVidaaFrozenPlayback("stall")) {
+              return;
+            }
+          } else {
+            const attempt = this.claimVidaaPlaybackRestart(this.activePlaybackUrl);
+            if (attempt) {
+              const stalledPlaybackUrl = this.activePlaybackUrl;
+              const sourceCandidate = this.getStreamCandidateByUrl(stalledPlaybackUrl) || this.getCurrentStreamCandidate();
+              console.warn("Playback stalled on VIDAA; restarting the current source", {
+                attempt,
+                engine: PlayerController.playbackEngine
+              });
+              void this.playStreamByUrl(stalledPlaybackUrl, {
+                preservePlaybackState: true,
+                resetSilentAudioState: false,
+                sourceCandidate
+              });
+              return;
+            }
           }
         }
 

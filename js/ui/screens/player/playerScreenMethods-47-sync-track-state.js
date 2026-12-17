@@ -56,24 +56,26 @@ export function createPlayerScreenMethods47() {
         this.selectedSubtitleTrackIndex = -1;
       } else if (Environment.isVidaa()) {
         // VIDAA firmware misreports track.mode readbacks while a switch is
-        // settling and can leave several tracks reporting "showing". Adopt the
-        // native readback only when exactly one track is showing; otherwise
-        // keep the app-tracked selection so the dialog does not snap back to
-        // the first selection on every refresh.
+        // settling and can leave several tracks reporting "showing". When an
+        // HTML/ASS addon overlay is active, ignore native readbacks completely.
         this.selectedEmbeddedSubtitleTrackIndex = -1;
-        const showingIndexes = [];
-        textTracks.forEach((track, index) => {
-          if (track?.mode === "showing") {
-            showingIndexes.push(index);
-          }
-        });
-        if (showingIndexes.length === 1) {
-          this.selectedSubtitleTrackIndex = showingIndexes[0];
-        } else if (
-          showingIndexes.length === 0 &&
-          !(Number(this.selectedSubtitleTrackIndex) >= 0 && Number(this.selectedSubtitleTrackIndex) < textTracks.length)
-        ) {
+        if (this.selectedAddonSubtitleId && (this.htmlSubtitleSelectedId || this.assSubtitleRenderer || !this.externalTrackNodes?.length)) {
           this.selectedSubtitleTrackIndex = -1;
+        } else {
+          const showingIndexes = [];
+          textTracks.forEach((track, index) => {
+            if (track?.mode === "showing") {
+              showingIndexes.push(index);
+            }
+          });
+          if (showingIndexes.length === 1) {
+            this.selectedSubtitleTrackIndex = showingIndexes[0];
+          } else if (
+            showingIndexes.length === 0 &&
+            !(Number(this.selectedSubtitleTrackIndex) >= 0 && Number(this.selectedSubtitleTrackIndex) < textTracks.length)
+          ) {
+            this.selectedSubtitleTrackIndex = -1;
+          }
         }
       } else {
         this.selectedEmbeddedSubtitleTrackIndex = -1;

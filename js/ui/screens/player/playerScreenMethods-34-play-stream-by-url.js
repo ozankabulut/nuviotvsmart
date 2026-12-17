@@ -195,6 +195,7 @@ export function createPlayerScreenMethods34() {
         this.markPlaybackProgress();
         this.clearPlaybackStallGuard();
         this.resetVidaaAudioCheckForNewPlayback?.();
+        this.resetVidaaFreezeWatchdog?.();
         this.clearSubtitleCueStyleBindings();
         this.clearEmbeddedSubtitleCueRefreshTimers();
         if (resetSilentAudioState) {

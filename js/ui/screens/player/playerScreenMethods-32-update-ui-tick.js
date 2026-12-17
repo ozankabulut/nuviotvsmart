@@ -114,6 +114,7 @@ export function createPlayerScreenMethods32() {
         void this.refreshLoadingOverlayProgress();
       }
       const current = this.getPlaybackCurrentSeconds();
+      this.checkVidaaPlaybackFreeze?.(current);
       this.updateActiveSkipInterval(current);
       this.updateSkipIntroCountdown(Date.now());
       const displayCurrent = this.getPlaybackDisplayCurrentSeconds();

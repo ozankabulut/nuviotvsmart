@@ -52,6 +52,7 @@ export function createPlayerControllerMethods13() {
     buildHlsConfig(requestHeaders = {}) {
       const forwardedHeaders = this.normalizePlaybackHeaders(requestHeaders);
       const isWebOs = Platform.isWebOS();
+      const isVidaa = Platform.isVidaa?.();
       const isLivePlayback = this.isLivePlaybackItemType();
       const Hls = hlsJsEngine.getConstructor();
       const clearKeyLoader = this.currentClearKeys && Hls ? createClearKeyPlaylistLoader(Hls) : null;
@@ -61,8 +62,9 @@ export function createPlayerControllerMethods13() {
         lowLatencyMode: false,
         initialLiveManifestSize: isWebOs && isLivePlayback ? WEBOS_LIVE_INITIAL_MANIFEST_SIZE : 1,
         backBufferLength: HLS_BACK_BUFFER_SECONDS,
-        maxBufferLength: HLS_MAX_BUFFER_SECONDS,
-        maxMaxBufferLength: HLS_MAX_BUFFER_SECONDS,
+        maxBufferLength: isVidaa ? 25 : HLS_MAX_BUFFER_SECONDS,
+        maxMaxBufferLength: isVidaa ? 30 : HLS_MAX_BUFFER_SECONDS,
+        ...(isVidaa ? { maxBufferSize: 30 * 1000 * 1000 } : {}),
         maxBufferHole: 0.5,
         startFragPrefetch: false,
         // Android PlayerLoadErrorHandlingPolicy (DefaultLoadErrorHandlingPolicy(6)) keeps

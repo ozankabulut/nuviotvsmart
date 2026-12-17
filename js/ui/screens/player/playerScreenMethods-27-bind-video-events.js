@@ -140,6 +140,17 @@ export function createPlayerScreenMethods27() {
           if (!this.paused) video.play()?.catch?.(() => {});
         };
         ["waiting", "progress", "canplay", "seeked"].forEach((eventName) => bindings.push([eventName, onBufferGap]));
+        const onVidaaStalled = () => {
+          if (this.paused || video.paused || video.ended || !this.activePlaybackUrl || !this.hasPresentedPlaybackFrame) {
+            return;
+          }
+          if (!this.bufferingActive) {
+            this.bufferingActive = true;
+            this.bufferingSpinnerBaselineSeconds = Number(video.currentTime || 0);
+          }
+          this.schedulePlaybackStallGuard?.();
+        };
+        bindings.push(["stalled", onVidaaStalled]);
 
         // VIDAA renders the first embedded subtitle track as soon as it appears, while its
         // mode reads "disabled". When Nuvio shows no built-in subtitle, turn it off for

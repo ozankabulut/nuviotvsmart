@@ -53,6 +53,8 @@ tests/helpers/*
 !tests/test-vidaa-audio-amplification.mjs
 !tests/test-vidaa-glyph-support.mjs
 !tests/test-introdb-proxy.mjs
+!tests/test-vidaa-subtitle-selection.mjs
+!tests/test-vidaa-freeze-watchdog.mjs
 *.ipk
 *.wgt
 *.zip

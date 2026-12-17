@@ -134,9 +134,25 @@ class SubtitleRepository {
     );
 
     const mergedResults = [];
+    const seenIds = new Set();
     allResults.forEach((items) => {
       if (Array.isArray(items) && items.length) {
-        mergedResults.push(...items);
+        items.forEach((item) => {
+          if (!item || typeof item !== "object") {
+            return;
+          }
+          const baseId = String(item.id || item.url || "").trim();
+          let uniqueId =
+            baseId ||
+            this.makeDeterministicId(
+              `${item.addonName || "addon"}|${item.lang || ""}|${mergedResults.length}`
+            );
+          if (seenIds.has(uniqueId)) {
+            uniqueId = `${uniqueId}::${this.makeDeterministicId(`${item.addonId || item.addonName || "addon"}|${item.url || ""}|${mergedResults.length}`)}`;
+          }
+          seenIds.add(uniqueId);
+          mergedResults.push(uniqueId === item.id ? item : { ...item, id: uniqueId });
+        });
       }
     });
     return mergedResults;

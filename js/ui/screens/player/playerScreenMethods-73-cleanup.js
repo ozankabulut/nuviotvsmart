@@ -83,6 +83,7 @@ export function createPlayerScreenMethods73() {
         this.cancelSeekPreview({ commit: false });
         this.clearVidaaRestoreRetryTimer?.();
         this.stopVidaaAudioCheck?.();
+        this.resetVidaaFreezeWatchdog?.({ clearRestartCooldown: true });
         this.dismissPauseOverlay();
         this.clearSubtitleDelayOverlayTimer();
         this.subtitleDelayOverlayVisible = false;

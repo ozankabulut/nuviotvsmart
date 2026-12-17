@@ -176,7 +176,7 @@ export function createPlayerScreenMethods46() {
       // ASS branch: fetch the raw body and render through ass.js when
       // detected. Native AVPlay subtitle handling cannot consume ASS text,
       // so the HTML overlay (or ass.js overlay) is the only presentation.
-      if (Environment.isWebOS() || (Environment.isTizen() && PlayerController.isUsingAvPlay?.())) {
+      if (Environment.isWebOS() || Environment.isVidaa() || (Environment.isTizen() && PlayerController.isUsingAvPlay?.())) {
         let raw = null;
         try {
           raw = await this.fetchSubtitleRawBody(sourceUrl, {
@@ -201,6 +201,9 @@ export function createPlayerScreenMethods46() {
           }
           this.clearMountedExternalSubtitleTracks();
           this.clearHtmlSubtitleOverlay();
+          PlayerController.setHlsSubtitleTrack?.(-1);
+          PlayerController.setDashTextTrack?.(-1);
+          PlayerController.setNativeTextTrack?.(-1);
           if (typeof PlayerController.setAvPlaySubtitleTrack === "function") {
             PlayerController.setAvPlaySubtitleTrack(-1);
           }
@@ -262,6 +265,9 @@ export function createPlayerScreenMethods46() {
           this.clearMountedExternalSubtitleTracks();
           this.clearHtmlSubtitleOverlay();
           this.destroyAssSubtitleRenderer();
+          PlayerController.setHlsSubtitleTrack?.(-1);
+          PlayerController.setDashTextTrack?.(-1);
+          PlayerController.setNativeTextTrack?.(-1);
           if (typeof PlayerController.setAvPlaySubtitleTrack === "function") {
             PlayerController.setAvPlaySubtitleTrack(-1);
           }
@@ -314,6 +320,9 @@ export function createPlayerScreenMethods46() {
       this.clearMountedExternalSubtitleTracks();
       this.clearHtmlSubtitleOverlay();
       this.destroyAssSubtitleRenderer();
+      PlayerController.setHlsSubtitleTrack?.(-1);
+      PlayerController.setDashTextTrack?.(-1);
+      PlayerController.setNativeTextTrack?.(-1);
       if (typeof PlayerController.setAvPlaySubtitleTrack === "function") {
         PlayerController.setAvPlaySubtitleTrack(-1);
       }

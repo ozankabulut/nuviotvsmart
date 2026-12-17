@@ -219,6 +219,9 @@ export function createPlayerScreenMethods54() {
       if (entry.fallbackAddonSubtitle) {
         this.clearMountedExternalSubtitleTracks();
         this.clearHtmlSubtitleOverlay();
+        PlayerController.setHlsSubtitleTrack?.(-1);
+        PlayerController.setDashTextTrack?.(-1);
+        PlayerController.setNativeTextTrack?.(-1);
         if (this.subtitleSelectionTimer) {
           clearTimeout(this.subtitleSelectionTimer);
           this.subtitleSelectionTimer = null;

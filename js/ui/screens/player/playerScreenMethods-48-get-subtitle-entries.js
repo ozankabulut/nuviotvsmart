@@ -17,6 +17,7 @@ export function createPlayerScreenMethods48() {
     getSubtitleEntries(tab = this.subtitleDialogTab) {
       const textTracks = this.getTextTracks();
       const builtInBoundary = this.resolveBuiltInSubtitleBoundary(textTracks);
+      const addonSubtitleSelected = Boolean(this.selectedAddonSubtitleId);
       const dashSubtitleTracks = typeof PlayerController.getDashTextTracks === "function" ? PlayerController.getDashTextTracks() : [];
       const selectedDashSubtitleTrack =
         typeof PlayerController.getSelectedDashTextTrackIndex === "function" ? PlayerController.getSelectedDashTextTrackIndex() : -1;
@@ -71,7 +72,7 @@ export function createPlayerScreenMethods48() {
                 languageLabel: display.languageLabel,
                 track: mergedTrack,
                 isForced: isForcedSubtitleTrack(mergedTrack),
-                selected: normalizedTrackIndex === selectedAvPlaySubtitleTrack,
+                selected: !addonSubtitleSelected && normalizedTrackIndex === selectedAvPlaySubtitleTrack,
                 disabled: dashTextSwitchingUnsupported || mergedTrack.supported === false,
                 unsupportedReason: dashTextSwitchingUnsupported ? "tizen-dash-text" : unsupportedReason,
                 trackIndex: null,
@@ -102,7 +103,7 @@ export function createPlayerScreenMethods48() {
                 languageLabel: display.languageLabel,
                 track,
                 isForced: isForcedSubtitleTrack(track),
-                selected: index === selectedDashSubtitleTrack,
+                selected: !addonSubtitleSelected && index === selectedDashSubtitleTrack,
                 trackIndex: null,
                 dashSubtitleTrackIndex: index
               };
@@ -131,7 +132,7 @@ export function createPlayerScreenMethods48() {
                 languageLabel: display.languageLabel,
                 track,
                 isForced: isForcedSubtitleTrack(track),
-                selected: index === selectedHlsSubtitleTrack,
+                selected: !addonSubtitleSelected && index === selectedHlsSubtitleTrack,
                 trackIndex: null,
                 hlsSubtitleTrackIndex: index
               };
@@ -159,7 +160,7 @@ export function createPlayerScreenMethods48() {
               languageLabel: display.languageLabel,
               track,
               isForced: isForcedSubtitleTrack(track),
-              selected: track.embeddedTrackIndex === this.selectedEmbeddedSubtitleTrackIndex,
+              selected: !addonSubtitleSelected && track.embeddedTrackIndex === this.selectedEmbeddedSubtitleTrackIndex,
               disabled: support.supported === false,
               unsupportedReason: support.unsupportedReason,
               trackIndex: null,
@@ -178,7 +179,7 @@ export function createPlayerScreenMethods48() {
               languageLabel: display.languageLabel,
               track,
               isForced: isForcedSubtitleTrack(track),
-              selected: this.selectedEmbeddedSubtitleTrackIndex < 0 && index === this.selectedSubtitleTrackIndex,
+              selected: !addonSubtitleSelected && this.selectedEmbeddedSubtitleTrackIndex < 0 && index === this.selectedSubtitleTrackIndex,
               disabled: support.supported === false,
               unsupportedReason: support.unsupportedReason,
               trackIndex: index
@@ -195,7 +196,7 @@ export function createPlayerScreenMethods48() {
               languageLabel: display.languageLabel,
               track,
               isForced: isForcedSubtitleTrack(track),
-              selected: this.selectedManifestSubtitleTrackId === track.id,
+              selected: !addonSubtitleSelected && this.selectedManifestSubtitleTrackId === track.id,
               trackIndex: null,
               manifestSubtitleTrackId: track.id
             };

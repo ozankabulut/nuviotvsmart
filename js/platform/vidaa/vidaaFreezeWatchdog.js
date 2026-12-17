@@ -1,0 +1,80 @@
+import { getVidaaBufferGapTarget } from "./vidaaBufferGap.js";
+
+export const VIDAA_FREEZE_GAP_STALL_MS = 4000;
+export const VIDAA_FREEZE_GAP_COOLDOWN_MS = 15000;
+export const VIDAA_FREEZE_RESTART_MS = 20000;
+export const VIDAA_FREEZE_MIN_PROGRESS_SECONDS = 0.05;
+
+export function createVidaaFreezeWatchdogState() {
+  return {
+    lastCurrentSeconds: null,
+    lastProgressAtMs: 0,
+    lastGapRecoveryAtMs: 0
+  };
+}
+
+/**
+ * Inspects VIDAA playback progress on a 1s tick and decides whether silent
+ * mid-playback freeze recovery (seeking across a buffer hole or restarting
+ * the current stream) is needed.
+ */
+export function evaluateVidaaFreezeWatchdog(state, sample = {}) {
+  const {
+    now = Date.now(),
+    currentSeconds,
+    paused = false,
+    ended = false,
+    seeking = false,
+    bufferedRanges = [],
+    gapStallMs = VIDAA_FREEZE_GAP_STALL_MS,
+    gapCooldownMs = VIDAA_FREEZE_GAP_COOLDOWN_MS,
+    freezeThresholdMs = VIDAA_FREEZE_RESTART_MS,
+    minProgressSeconds = VIDAA_FREEZE_MIN_PROGRESS_SECONDS
+  } = sample;
+
+  if (
+    !state ||
+    paused ||
+    ended ||
+    seeking ||
+    !Number.isFinite(currentSeconds) ||
+    currentSeconds < 0
+  ) {
+    if (state) {
+      state.lastProgressAtMs = now;
+      if (Number.isFinite(currentSeconds) && currentSeconds >= 0) {
+        state.lastCurrentSeconds = currentSeconds;
+      }
+    }
+    return { action: "none", stalledMs: 0 };
+  }
+
+  if (
+    state.lastCurrentSeconds === null ||
+    !state.lastProgressAtMs ||
+    Math.abs(currentSeconds - state.lastCurrentSeconds) >= minProgressSeconds
+  ) {
+    state.lastCurrentSeconds = currentSeconds;
+    state.lastProgressAtMs = now;
+    return { action: "none", stalledMs: 0 };
+  }
+
+  const stalledMs = Math.max(0, now - state.lastProgressAtMs);
+  if (stalledMs >= gapStallMs && Array.isArray(bufferedRanges) && bufferedRanges.length) {
+    const gapTarget = getVidaaBufferGapTarget(currentSeconds, bufferedRanges);
+    if (
+      gapTarget !== null &&
+      (!state.lastGapRecoveryAtMs || now - state.lastGapRecoveryAtMs >= gapCooldownMs)
+    ) {
+      state.lastGapRecoveryAtMs = now;
+      return { action: "seek_gap", targetTime: gapTarget, stalledMs };
+    }
+  }
+
+  if (stalledMs >= freezeThresholdMs) {
+    state.lastProgressAtMs = now;
+    return { action: "restart", stalledMs };
+  }
+
+  return { action: "none", stalledMs };
+}
