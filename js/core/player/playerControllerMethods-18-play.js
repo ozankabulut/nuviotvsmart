@@ -2,6 +2,7 @@ import { observeProxyRedirects } from "./proxyRedirectObserver.js";
 import { attachClearKeyMediaKeys, releaseClearKeyGuard } from "./clearKeyEme.js";
 import { normalizeClearKeys } from "../streams/clearKeys.js";
 import { describeSourceHost, isDirectMediaProbeResponse, resolveTizenDirectRedirect } from "../../platform/tizen/tizenRedirectResolver.js";
+import { resolveVidaaEdgePlayback } from "../../platform/vidaa/vidaaEdgeProxy.js";
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerController.js";
 import { classifyWebPlaybackHeaders } from "./webPlaybackHeaders.js";
@@ -65,7 +66,8 @@ export function createPlayerControllerMethods18() {
         streamIdentity = null,
         cloudSessionToken = null,
         preserveTrackSelections = false,
-        forceLocalProxy = false
+        forceLocalProxy = false,
+        notWebReady = false
       } = {}
     ) {
       this.cancelProxyRedirectObservation?.();
@@ -338,6 +340,35 @@ export function createPlayerControllerMethods18() {
           if (resolution.redirected && (status === 200 || status === 206)) {
             playbackUrl = resolution.url;
             this.currentPlaybackUrl = playbackUrl;
+          }
+        }
+
+        if (Platform.isVidaa()) {
+          const edgeResolution = await resolveVidaaEdgePlayback(playbackUrl, {
+            requestHeaders,
+            sourceType,
+            restrictedHeaders: playbackHeaderClassification.restrictedHeaderNames.length > 0,
+            notWebReady: Boolean(notWebReady)
+          });
+          if (!this.isPlaybackRequestActive(playToken, requestedUrl)) {
+            return;
+          }
+          if (edgeResolution?.url) {
+            playbackUrl = edgeResolution.url;
+            this.currentPlaybackUrl = playbackUrl;
+            if (edgeResolution.sourceType && !sourceType) {
+              sourceType = edgeResolution.sourceType;
+              this.currentPlaybackMediaSourceType = sourceType;
+            }
+            if (!forceEngine && edgeResolution.preferEngine === "hls.js") {
+              await this.ensureAdaptiveLibrariesForSource(sourceType || "application/vnd.apple.mpegurl", "hls.js");
+              if (!this.isPlaybackRequestActive(playToken, playbackUrl)) {
+                return;
+              }
+              if (this.canUseHlsJs()) {
+                preferredEngine = "hls.js";
+              }
+            }
           }
         }
 

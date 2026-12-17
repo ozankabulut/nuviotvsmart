@@ -55,6 +55,7 @@ tests/helpers/*
 !tests/test-introdb-proxy.mjs
 !tests/test-vidaa-subtitle-selection.mjs
 !tests/test-vidaa-freeze-watchdog.mjs
+!tests/test-vidaa-edge-proxy.mjs
 *.ipk
 *.wgt
 *.zip

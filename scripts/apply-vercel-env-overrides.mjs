@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(rootDir, "local.properties");
-const KEYS = ["TMDB_API_KEY"];
+const KEYS = ["TMDB_API_KEY", "VIDAA_PROXY_URL", "VIDAA_PROXY_TOKEN"];
 
 let source;
 try {

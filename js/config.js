@@ -48,3 +48,5 @@ export const ANIME_SKIP_API_URL = String(
   runtimeEnv.ANIME_SKIP_API_URL || "https://api.anime-skip.com/"
 ).trim();
 export const PREMIUMIZE_CLIENT_ID = String(runtimeEnv.PREMIUMIZE_CLIENT_ID || "").trim();
+export const VIDAA_PROXY_URL = String(runtimeEnv.VIDAA_PROXY_URL || "").trim();
+export const VIDAA_PROXY_TOKEN = String(runtimeEnv.VIDAA_PROXY_TOKEN || "").trim();

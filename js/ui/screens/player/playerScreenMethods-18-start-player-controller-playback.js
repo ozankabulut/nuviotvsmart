@@ -1,4 +1,5 @@
 import { saveReusableStreamLink } from "../../../core/streams/streamLinkReuse.js";
+import { isVidaaEdgeProxyConfigured } from "../../../platform/vidaa/vidaaEdgeProxy.js";
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerScreenContext.js";
 
@@ -40,13 +41,15 @@ export function createPlayerScreenMethods18() {
       const requestHeaders = { ...candidateHeaders, ...contextHeaders };
       const playbackContext = {
         ...(context && typeof context === "object" ? context : {}),
-        ...(Object.keys(requestHeaders).length ? { requestHeaders } : {})
+        ...(Object.keys(requestHeaders).length ? { requestHeaders } : {}),
+        ...(sourceCandidate?.behaviorHints?.notWebReady ? { notWebReady: true } : {})
       };
-      // VIDAA has no playback proxy: refuse notWebReady streams whose required
+      // VIDAA without an edge proxy refuses notWebReady streams whose required
       // headers the browser cannot send. Tizen/webOS keep their proxy paths.
-      const standaloneCompatibilityMessage = Environment.isVidaa()
-        ? this.getWebHeaderRestrictedStreamMessage(sourceCandidate, requestHeaders)
-        : "";
+      const standaloneCompatibilityMessage =
+        Environment.isVidaa() && !isVidaaEdgeProxyConfigured()
+          ? this.getWebHeaderRestrictedStreamMessage(sourceCandidate, requestHeaders)
+          : "";
       if (standaloneCompatibilityMessage) {
         this.showStartupError(standaloneCompatibilityMessage, {
           streamCandidate: sourceCandidate,

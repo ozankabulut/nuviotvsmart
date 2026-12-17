@@ -1,0 +1,170 @@
+import { VIDAA_PROXY_TOKEN, VIDAA_PROXY_URL } from "../../config.js";
+
+const DEFAULT_RESOLVE_TIMEOUT_MS = 4500;
+
+export function getVidaaEdgeProxyConfig() {
+  const runtimeEnv = globalThis.__NUVIO_ENV__ || {};
+  const baseUrl = String(runtimeEnv.VIDAA_PROXY_URL ?? VIDAA_PROXY_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  const token = String(runtimeEnv.VIDAA_PROXY_TOKEN ?? VIDAA_PROXY_TOKEN ?? "").trim();
+  return { baseUrl, token };
+}
+
+export function isVidaaEdgeProxyConfigured() {
+  const { baseUrl, token } = getVidaaEdgeProxyConfig();
+  return Boolean(baseUrl && token);
+}
+
+export function isProxyableHttpUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
+  const value = String(rawUrl || "").trim();
+  if (!value) return false;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
+  if (proxyBaseUrl) {
+    try {
+      if (parsed.origin === new URL(proxyBaseUrl).origin) return false;
+    } catch {
+      // ignore invalid base url
+    }
+  }
+  return true;
+}
+
+export function encodeHeadersBase64Url(headers = {}) {
+  if (!headers || typeof headers !== "object") return "";
+  const clean = {};
+  for (const [key, value] of Object.entries(headers)) {
+    const name = String(key || "").trim();
+    const val = String(value ?? "").trim();
+    if (name && val) clean[name] = val;
+  }
+  if (!Object.keys(clean).length) return "";
+  const bytes = new TextEncoder().encode(JSON.stringify(clean));
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function buildVidaaEdgeUrl(
+  endpoint,
+  targetUrl,
+  headers = {},
+  { proxySegments = false } = {}
+) {
+  const { baseUrl, token } = getVidaaEdgeProxyConfig();
+  if (!baseUrl || !token || !targetUrl) return "";
+  const url = new URL(endpoint, `${baseUrl}/`);
+  url.searchParams.set("t", token);
+  url.searchParams.set("u", targetUrl);
+  const encodedHeaders = encodeHeadersBase64Url(headers);
+  if (encodedHeaders) {
+    url.searchParams.set("h", encodedHeaders);
+  }
+  if (endpoint === "/hls" && proxySegments) {
+    url.searchParams.set("seg", "1");
+  }
+  return url.toString();
+}
+
+export function upgradeVidaaHlsProxyToSegmentMode(rawUrl) {
+  const { baseUrl } = getVidaaEdgeProxyConfig();
+  if (!baseUrl || !rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const proxyOrigin = new URL(baseUrl).origin;
+    if (parsed.origin !== proxyOrigin || parsed.pathname !== "/hls") return null;
+    if (parsed.searchParams.get("seg") === "1") return null;
+    parsed.searchParams.set("seg", "1");
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveVidaaEdgePlayback(
+  rawUrl,
+  {
+    requestHeaders = {},
+    sourceType = "",
+    restrictedHeaders = false,
+    notWebReady = false,
+    timeoutMs = DEFAULT_RESOLVE_TIMEOUT_MS,
+    fetchImpl = globalThis.fetch
+  } = {}
+) {
+  const { baseUrl, token } = getVidaaEdgeProxyConfig();
+  if (!baseUrl || !token || typeof fetchImpl !== "function") {
+    return null;
+  }
+  if (!isProxyableHttpUrl(rawUrl, baseUrl)) {
+    return null;
+  }
+
+  const resolveUrl = buildVidaaEdgeUrl("/resolve", rawUrl, requestHeaders);
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  try {
+    const response = await fetchImpl(resolveUrl, {
+      method: "GET",
+      headers: { "X-Proxy-Token": token },
+      signal: controller?.signal
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const finalUrl = String(data?.finalUrl || rawUrl).trim() || rawUrl;
+    const resolvedType = String(data?.contentType || "").trim();
+    const isHls =
+      Boolean(data?.isHls) ||
+      /mpegurl/i.test(resolvedType) ||
+      /mpegurl/i.test(String(sourceType || "")) ||
+      /\.m3u8(?:$|\?)/i.test(finalUrl);
+    const redirected = Boolean(data?.redirected) && finalUrl !== rawUrl;
+    const hasHeaders = Object.keys(requestHeaders || {}).length > 0;
+
+    if (isHls) {
+      return {
+        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders, { proxySegments: false }),
+        resolvedUrl: finalUrl,
+        sourceType: "application/vnd.apple.mpegurl",
+        preferEngine: "hls.js",
+        mode: "hls-manifest",
+        redirected
+      };
+    }
+
+    if (data?.directOk === false && (restrictedHeaders || notWebReady || hasHeaders)) {
+      return {
+        url: buildVidaaEdgeUrl("/seg", finalUrl, requestHeaders),
+        resolvedUrl: finalUrl,
+        sourceType: resolvedType || sourceType,
+        preferEngine: null,
+        mode: "stream-headers",
+        redirected
+      };
+    }
+
+    return {
+      url: finalUrl,
+      resolvedUrl: finalUrl,
+      sourceType: resolvedType || sourceType,
+      preferEngine: null,
+      mode: redirected ? "redirect-resolved" : "direct",
+      redirected
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer != null) clearTimeout(timer);
+  }
+}

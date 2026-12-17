@@ -2,6 +2,7 @@ import { createStreamRedirectReporter } from "./streamRedirect.js";
 import { applyAdaptiveRequestHeaders } from "./adaptiveRequestHeaders.js";
 import { createClearKeyPlaylistLoader } from "./clearKeyEme.js";
 import { stripAudioAdaptationSets } from "./dashVideoOnlyManifest.js";
+import { upgradeVidaaHlsProxyToSegmentMode } from "../../platform/vidaa/vidaaEdgeProxy.js";
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerController.js";
 
@@ -50,9 +51,7 @@ export function createPlayerControllerMethods13() {
       return responseSourceType || normalizedSourceType;
     },
     buildHlsConfig(requestHeaders = {}) {
-      const forwardedHeaders = this.headersForHls
-        ? this.headersForHls(requestHeaders)
-        : this.normalizePlaybackHeaders(requestHeaders);
+      const forwardedHeaders = this.headersForHls ? this.headersForHls(requestHeaders) : this.normalizePlaybackHeaders(requestHeaders);
       const isWebOs = Platform.isWebOS();
       const isVidaa = Platform.isVidaa?.();
       const isLivePlayback = this.isLivePlaybackItemType();
@@ -224,6 +223,18 @@ export function createPlayerControllerMethods13() {
           return;
         }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          if (
+            Platform.isVidaa?.() &&
+            (responseCode === 0 || responseCode === 403 || networkRecoveryAttempts >= HLS_MAX_NETWORK_RECOVERY_ATTEMPTS)
+          ) {
+            const segProxyUrl = upgradeVidaaHlsProxyToSegmentMode(url);
+            if (segProxyUrl) {
+              console.warn("VIDAA HLS direct segment fetch failed; retrying with segment proxy", { responseCode });
+              this.currentPlaybackUrl = segProxyUrl;
+              this.playWithHlsJs(segProxyUrl, requestHeaders, playToken);
+              return;
+            }
+          }
           // Keep terminal playlist HTTP statuses aligned with Android TV; a 404
           // points to a missing bridge-generated playlist, not a recoverable load.
           if (responseCode === 416 || isTerminalHlsHttpStatus(responseCode)) {
@@ -400,9 +411,7 @@ export function createPlayerControllerMethods13() {
             }
           }
         });
-        const forwardedHeaders = this.headersForHls
-        ? this.headersForHls(requestHeaders)
-        : this.normalizePlaybackHeaders(requestHeaders);
+        const forwardedHeaders = this.headersForHls ? this.headersForHls(requestHeaders) : this.normalizePlaybackHeaders(requestHeaders);
         if (Object.keys(forwardedHeaders).length || String(url).includes("/proxy/")) {
           player.addRequestInterceptor((request) => applyAdaptiveRequestHeaders(request, forwardedHeaders, url));
         }

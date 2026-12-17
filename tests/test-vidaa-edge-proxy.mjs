@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import worker from "../tools/vidaa-playback-proxy/worker.mjs";
+import { rewriteHlsPlaylist, validateTargetUrl } from "../tools/vidaa-playback-proxy/proxyCore.mjs";
+import {
+  buildVidaaEdgeUrl,
+  isVidaaEdgeProxyConfigured,
+  resolveVidaaEdgePlayback,
+  upgradeVidaaHlsProxyToSegmentMode
+} from "../js/platform/vidaa/vidaaEdgeProxy.js";
+
+const ORIGIN = "https://nuviotvsmart-two.vercel.app";
+const PROXY_ORIGIN = "https://edge-fixture.invalid";
+const TOKEN = "fixture-secret-token-123";
+const ENV = { PROXY_TOKEN: TOKEN, ALLOWED_ORIGINS: ORIGIN };
+
+// 1. robots.txt blocks all crawlers and sets X-Robots-Tag.
+{
+  const res = await worker.fetch(new Request(`${PROXY_ORIGIN}/robots.txt`), ENV);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Disallow: \//);
+  assert.match(res.headers.get("X-Robots-Tag") || "", /noindex/);
+}
+
+// 2. Unauthenticated or wrong-origin requests get plain 404 with X-Robots-Tag.
+{
+  const res = await worker.fetch(
+    new Request(
+      `${PROXY_ORIGIN}/resolve?u=${encodeURIComponent("https://cdn.example.test/video.mp4")}`,
+      {
+        headers: { Origin: ORIGIN }
+      }
+    ),
+    ENV
+  );
+  assert.equal(res.status, 404);
+  assert.match(res.headers.get("X-Robots-Tag") || "", /noindex/);
+
+  const badOrigin = await worker.fetch(
+    new Request(
+      `${PROXY_ORIGIN}/resolve?t=${TOKEN}&u=${encodeURIComponent("https://cdn.example.test/video.mp4")}`,
+      {
+        headers: { Origin: "https://evil.invalid" }
+      }
+    ),
+    ENV
+  );
+  assert.equal(badOrigin.status, 404);
+}
+
+// 3. SSRF protection blocks private/loopback/non-HTTP targets.
+for (const bad of [
+  "http://127.0.0.1/secret",
+  "http://localhost:8080/x",
+  "http://192.168.1.1/admin",
+  "http://10.0.0.1/internal",
+  "http://169.254.169.254/latest/meta-data/",
+  "file:///etc/passwd"
+]) {
+  assert.equal(validateTargetUrl(bad), null, `must block ${bad}`);
+}
+
+// 4. HLS playlist rewriter keeps segments direct by default (seg=0) and proxies manifests/keys,
+// while seg=1 routes segments through /seg.
+{
+  const playlist = [
+    "#EXTM3U",
+    '#EXT-X-KEY:METHOD=AES-128,URI="keys/enc.key"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="TR",URI="audio/tr.m3u8"',
+    "#EXT-X-STREAM-INF:BANDWIDTH=4000000",
+    "1080p/index.m3u8",
+    "seg001.ts"
+  ].join("\n");
+
+  const directSegs = rewriteHlsPlaylist(playlist, "https://cdn.example.test/movies/master.m3u8", {
+    proxyOrigin: PROXY_ORIGIN,
+    token: TOKEN,
+    encodedHeaders: "e30",
+    proxySegments: false
+  });
+  assert.match(directSegs, /\/key\?t=fixture-secret-token-123/);
+  assert.match(directSegs, /\/hls\?t=fixture-secret-token-123.*audio%2Ftr\.m3u8/);
+  assert.match(directSegs, /\/hls\?t=fixture-secret-token-123.*1080p%2Findex\.m3u8/);
+  assert.ok(
+    directSegs.includes("\nhttps://cdn.example.test/movies/seg001.ts"),
+    "seg=0 must keep video segments direct"
+  );
+
+  const proxiedSegs = rewriteHlsPlaylist(playlist, "https://cdn.example.test/movies/master.m3u8", {
+    proxyOrigin: PROXY_ORIGIN,
+    token: TOKEN,
+    encodedHeaders: "e30",
+    proxySegments: true
+  });
+  assert.match(proxiedSegs, /\/seg\?t=fixture-secret-token-123.*seg001\.ts/);
+}
+
+// 5. Client helper: unconfigured -> no-op; configured -> resolves 302, HLS, header-locked streams, and seg=1 upgrade.
+{
+  const prevEnv = globalThis.__NUVIO_ENV__;
+  try {
+    globalThis.__NUVIO_ENV__ = { VIDAA_PROXY_URL: "", VIDAA_PROXY_TOKEN: "" };
+    assert.equal(isVidaaEdgeProxyConfigured(), false);
+    assert.equal(await resolveVidaaEdgePlayback("https://addon.example.test/stream"), null);
+
+    globalThis.__NUVIO_ENV__ = { VIDAA_PROXY_URL: PROXY_ORIGIN, VIDAA_PROXY_TOKEN: TOKEN };
+    assert.equal(isVidaaEdgeProxyConfigured(), true);
+
+    // 302 redirect to direct MP4 -> plays resolved finalUrl directly (0 worker media bytes).
+    const directRes = await resolveVidaaEdgePlayback("https://addon.example.test/redirect", {
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://cdn.example.test/final.mp4",
+          status: 206,
+          contentType: "video/mp4",
+          isHls: false,
+          directOk: true,
+          redirected: true
+        })
+      })
+    });
+    assert.equal(directRes.url, "https://cdn.example.test/final.mp4");
+    assert.equal(directRes.mode, "redirect-resolved");
+
+    // HLS stream -> /hls manifest proxy with seg=0 and preferEngine hls.js, upgradeable to seg=1.
+    const hlsRes = await resolveVidaaEdgePlayback("https://addon.example.test/live.m3u8", {
+      requestHeaders: { Referer: "https://site.example.test/" },
+      restrictedHeaders: true,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://cdn.example.test/playlist.m3u8",
+          status: 200,
+          contentType: "application/vnd.apple.mpegurl",
+          isHls: true,
+          directOk: false,
+          redirected: true
+        })
+      })
+    });
+    assert.equal(hlsRes.preferEngine, "hls.js");
+    assert.equal(hlsRes.mode, "hls-manifest");
+    assert.match(hlsRes.url, /^https:\/\/edge-fixture\.invalid\/hls\?/);
+    assert.equal(new URL(hlsRes.url).searchParams.get("seg"), null);
+
+    const upgraded = upgradeVidaaHlsProxyToSegmentMode(hlsRes.url);
+    assert.equal(new URL(upgraded).searchParams.get("seg"), "1");
+    assert.equal(
+      upgradeVidaaHlsProxyToSegmentMode(upgraded),
+      null,
+      "already seg=1 should not upgrade twice"
+    );
+
+    // Header-restricted MP4 where direct CDN fails -> routes through /seg.
+    const headerStream = await resolveVidaaEdgePlayback("https://cdn.example.test/protected.mp4", {
+      requestHeaders: { Referer: "https://site.example.test/" },
+      restrictedHeaders: true,
+      notWebReady: true,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://cdn.example.test/protected.mp4",
+          status: 206,
+          contentType: "video/mp4",
+          isHls: false,
+          directOk: false,
+          redirected: false
+        })
+      })
+    });
+    assert.equal(headerStream.mode, "stream-headers");
+    assert.match(headerStream.url, /^https:\/\/edge-fixture\.invalid\/seg\?/);
+    assert.ok(buildVidaaEdgeUrl("/sub", "https://subs.example.test/tr.srt").includes("/sub?"));
+  } finally {
+    globalThis.__NUVIO_ENV__ = prevEnv;
+  }
+}
+
+console.log("test-vidaa-edge-proxy passed");

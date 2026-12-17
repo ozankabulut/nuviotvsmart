@@ -108,7 +108,7 @@ const hlsSource = await readFile(
 );
 assert.match(
   hlsSource,
-  /const forwardedHeaders = this\.normalizePlaybackHeaders\(requestHeaders\)/
+  /const forwardedHeaders =[\s\S]*this\.normalizePlaybackHeaders\(requestHeaders\)/
 );
 assert.match(hlsSource, /xhrSetup:/);
 assert.match(hlsSource, /fetchSetup:/);
