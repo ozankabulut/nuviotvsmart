@@ -1,4 +1,6 @@
 import * as internals from "./homeScreenContext.js";
+import { SimklSyncService } from "../../../data/repository/simklSyncService.js";
+import { optimisticRewatchRunForContinueWatchingItem } from "./continueWatchingRewatchRuns.js";
 
 export function createHomeScreenMethods09() {
   const {
@@ -9,6 +11,7 @@ export function createHomeScreenMethods09() {
     watchedItemsShareIdentity,
     watchedSeriesReconciliationService,
     savedLibraryRepository,
+    libraryRepository,
     ContinueWatchingPreferences,
     buildWatchedTitleIdSet,
     isTitleItemWatched,
@@ -48,6 +51,28 @@ export function createHomeScreenMethods09() {
         this.watchedTitleIds = buildWatchedTitleIdSet(this.watchedItems);
         return true;
       }
+      let optimisticRun = null;
+      let previousOptimisticRun = null;
+      if (isSeriesTypeForContinueWatching(normalized.type)) {
+        try {
+          const accountRuns = SimklSyncService.getAccountRewatchRuns();
+          const optimisticRuns = SimklSyncService.getOptimisticRewatchRuns();
+          optimisticRun = optimisticRewatchRunForContinueWatchingItem(normalized, accountRuns, optimisticRuns);
+          if (optimisticRun) {
+            previousOptimisticRun = optimisticRuns.find((run) => run?.contentId === optimisticRun.contentId) || null;
+            SimklSyncService.setOptimisticRewatchRun(optimisticRun);
+          }
+        } catch (_) {
+          optimisticRun = null;
+        }
+      }
+      const restoreOptimisticRun = () => {
+        if (!optimisticRun) return;
+        try {
+          if (previousOptimisticRun) SimklSyncService.setOptimisticRewatchRun(previousOptimisticRun);
+          else SimklSyncService.clearOptimisticRewatchRun(undefined, optimisticRun.contentId);
+        } catch (_) {}
+      };
       if (
         (await watchedItemsRepository.mark({
           contentId: normalized.contentId,
@@ -61,8 +86,10 @@ export function createHomeScreenMethods09() {
           title: normalized.title || normalized.contentId || "Untitled",
           watchedAt: Date.now()
         })) === false
-      )
+      ) {
+        restoreOptimisticRun();
         return false;
+      }
       await watchProgressRepository.saveProgress({
         contentId: normalized.contentId,
         imdbId: normalized.imdbId || null,
@@ -115,6 +142,39 @@ export function createHomeScreenMethods09() {
         return false;
       }
       if (normalized.isNextUp) {
+        let runningRewatch = null;
+        try {
+          runningRewatch = SimklSyncService.runningRewatchForItem(normalized);
+        } catch (_) {
+          runningRewatch = null;
+        }
+        if (runningRewatch) {
+          let closed = false;
+          try {
+            closed = await SimklSyncService.closeRunningRewatch(
+              runningRewatch.effectiveRun?.contentId || runningRewatch.run?.contentId || normalized.contentId
+            );
+          } catch (_) {
+            closed = false;
+          }
+          if (!closed) return false;
+          const keys = new Set(
+            [
+              normalized.contentId,
+              runningRewatch.run?.contentId,
+              runningRewatch.effectiveRun?.contentId,
+              ...(runningRewatch.run?.matchKeys || []),
+              ...(runningRewatch.effectiveRun?.matchKeys || [])
+            ]
+              .map((key) => String(key || "").trim())
+              .filter(Boolean)
+          );
+          keys.forEach((key) => ContinueWatchingPreferences.removeDismissedNextUpKeysForContent(key));
+          if (prune !== false) {
+            this.pruneContinueWatchingItem({ ...normalized, videoId: null });
+          }
+          return true;
+        }
         ContinueWatchingPreferences.addDismissedNextUpKey(normalized.contentId);
         // Android dismisses the whole title from Continue Watching, including
         // any other Next Up entry for the same content.
@@ -176,6 +236,14 @@ export function createHomeScreenMethods09() {
       };
       const normalized = normalizeContinueWatchingItem(item);
       const wasAlreadyWatched = option.action === "markWatched" ? this.isContinueWatchingItemWatched(item) : false;
+      let rewatchRunCard = null;
+      if (option.action === "remove" && normalized?.isNextUp) {
+        try {
+          rewatchRunCard = SimklSyncService.runningRewatchForItem(normalized);
+        } catch (_) {
+          rewatchRunCard = null;
+        }
+      }
 
       // Release dialog and focus synchronously so D-pad navigation never freezes while
       // remote tracking providers (Nuvio Cloud / MDBList / Trakt / Simkl) settle.
@@ -187,13 +255,41 @@ export function createHomeScreenMethods09() {
       this.unlockHomeHoldFocus();
       if (option.action === "markWatched") {
         this.pruneContinueWatchingItem(item);
-      } else if (normalized?.contentId) {
+      } else if (normalized?.contentId && !rewatchRunCard) {
         this.pruneContinueWatchingItem({ ...normalized, videoId: null });
       }
       this.render();
 
       if (option.action === "markWatched") {
         if (wasAlreadyWatched) {
+          if (normalized?.contentId && isSeriesTypeForContinueWatching(normalized.type)) {
+            try {
+              const optimisticRun = optimisticRewatchRunForContinueWatchingItem(
+                normalized,
+                SimklSyncService.getAccountRewatchRuns(),
+                SimklSyncService.getOptimisticRewatchRuns()
+              );
+              if (optimisticRun) {
+                SimklSyncService.setOptimisticRewatchRun(optimisticRun);
+                await SimklSyncService.markRewatched({
+                  contentId: normalized.contentId,
+                  imdbId: normalized.imdbId || null,
+                  tmdbId: normalized.tmdbId || null,
+                  traktId: normalized.traktId || null,
+                  contentType: "series",
+                  title: normalized.title || normalized.contentId,
+                  season: normalized.season ?? null,
+                  episode: normalized.episode ?? null,
+                  videoId: normalized.videoId || null,
+                  watchedAt: Date.now()
+                }).catch((error) => {
+                  console.warn("Failed to record rewatch mark for Continue Watching item", error);
+                });
+              }
+            } catch (error) {
+              console.warn("Failed to prepare rewatch mark for Continue Watching item", error);
+            }
+          }
           if (normalized?.contentId) {
             try {
               await watchProgressRepository.saveProgress({
@@ -257,8 +353,13 @@ export function createHomeScreenMethods09() {
         return true;
       }
 
+      let removed = false;
       try {
-        await this.removeContinueWatchingItem(item, { prune: false });
+        removed = Boolean(
+          await this.removeContinueWatchingItem(item, {
+            prune: Boolean(rewatchRunCard)
+          })
+        );
       } catch (error) {
         console.warn("Failed to remove continue watching item", error);
         if (isHoldActionScreenActive(this, loadToken, folderLoadToken) && this._cwHoldMutationToken === mutationToken) {
@@ -271,6 +372,15 @@ export function createHomeScreenMethods09() {
           this.render();
         }
         return false;
+      }
+      if (!removed) {
+        if (rewatchRunCard && isHoldActionScreenActive(this, loadToken, folderLoadToken)) {
+          this.render();
+        }
+        return false;
+      }
+      if (rewatchRunCard && isHoldActionScreenActive(this, loadToken, folderLoadToken)) {
+        this.render();
       }
       if (
         isHoldActionScreenActive(this, loadToken, folderLoadToken) &&
@@ -285,17 +395,45 @@ export function createHomeScreenMethods09() {
       }
       return true;
     },
-    async togglePosterLibrary(item) {
+    async togglePosterLibrary(item, options = {}) {
       if (!item?.id) {
         return false;
       }
-      const saved = await savedLibraryRepository.toggle({
-        contentId: item.id,
-        contentType: item.type || "movie",
-        title: item.name || item.id || "Untitled",
-        poster: item.poster || null,
-        background: item.background || item.backdrop || null
-      });
+      const sourceMode =
+        options.sourceMode ?? this.posterHoldMenu?.librarySourceMode ?? "local";
+      let saved;
+      if (
+        sourceMode !== "local" &&
+        typeof libraryRepository?.toggleDefault === "function"
+      ) {
+        const result = await libraryRepository.toggleDefault({
+          itemId: item.id,
+          itemType: item.type || "movie",
+          title: item.name || item.title || item.id || "Untitled",
+          poster: item.poster || null,
+          background: item.background || item.backdrop || null,
+          description: item.description || "",
+          releaseInfo: item.releaseInfo || "",
+          imdbRating: item.imdbRating == null ? null : Number(item.imdbRating),
+          genres: Array.isArray(item.genres) ? item.genres : [],
+          imdbId: item.imdbId || item.ids?.imdb || null,
+          tmdbId: item.tmdbId || item.ids?.tmdb || null,
+          traktId: item.traktId || item.ids?.trakt || null,
+          addonBaseUrl: item.addonBaseUrl || null
+        });
+        if (result?.requiresRemovalConfirmation) {
+          return Boolean(await this.openPosterListPicker(item));
+        }
+        saved = Boolean(result?.isSavedInLibrary);
+      } else {
+        saved = await savedLibraryRepository.toggle({
+          contentId: item.id,
+          contentType: item.type || "movie",
+          title: item.name || item.id || "Untitled",
+          poster: item.poster || null,
+          background: item.background || item.backdrop || null
+        });
+      }
       if (this.posterHoldMenu) {
         this.posterHoldMenu = { ...this.posterHoldMenu, isSaved: Boolean(saved) };
       }
@@ -451,6 +589,7 @@ export function createHomeScreenMethods09() {
       const folderLoadToken = this.folderLoadToken;
 
       if (option.action === "toggleLibrary") {
+        const sourceMode = this.posterHoldMenu?.librarySourceMode || "local";
         this.destroyHomeHoldDialog();
         this.posterHoldMenu = null;
         this.pendingPosterHoldFocus = pendingFocus;
@@ -458,7 +597,7 @@ export function createHomeScreenMethods09() {
         this.holdMenuScrollState = null;
         let ok = false;
         try {
-          ok = Boolean(await this.togglePosterLibrary(item));
+          ok = Boolean(await this.togglePosterLibrary(item, { sourceMode }));
         } catch (error) {
           console.warn("Failed to toggle poster library state", error);
           ok = false;

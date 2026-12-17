@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -326,24 +326,53 @@ test("direct Home keeps the splash until its loading gate releases or another ro
 
 const MODERN_TV = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) Chrome/85.0.4183.93 TV Safari/537.36";
 
-test("the launch WebP starts on the static icon and avoids sub-refresh frames on 60Hz webOS", async () => {
-  const icon = await readFile(path.join(rootDir, "assets/brand/ic_splash_logo.webp"));
-  const webp = await readFile(path.join(rootDir, "assets/brand/splash.webp"));
-  const durations = [];
-  // RIFF chunks are word-aligned. ANMF stores a 24-bit millisecond duration.
-  for (let offset = 12; offset < webp.length;) {
-    const size = webp.readUInt32LE(offset + 4);
-    if (webp.toString("ascii", offset, offset + 4) === "ANMF") {
-      if (!durations.length) {
-        // Compare the compressed frame after the ANMF header to the static RIFF payload.
-        assert.ok(webp.subarray(offset + 8 + 16, offset + 8 + size).equals(icon.subarray(12)));
+test("every launch WebP frame is full-canvas and overwrites without blending", async () => {
+  // Partial animated WebP frames that alpha-blend over the previous canvas can
+  // leave pale ghost trails on Tizen 5 / older webOS. Keep whole-canvas frames
+  // with no-blend so every frame replaces the previous artwork cleanly.
+  const brandDir = path.join(rootDir, "assets", "brand");
+  const files = (await readdir(brandDir)).filter((name) => /^splash.*\.webp$/.test(name));
+  assert.equal(files.length, 6);
+  for (const file of files) {
+    const webp = await readFile(path.join(brandDir, file));
+    const icon = await readFile(path.join(brandDir, file.replace("splash", "ic_splash_logo")));
+    let frames = 0;
+    let totalDuration = 0;
+    for (let offset = 12; offset < webp.length;) {
+      const size = webp.readUInt32LE(offset + 4);
+      if (webp.toString("ascii", offset, offset + 4) === "ANMF") {
+        const header = offset + 8;
+        const x = webp.readUIntLE(header, 3) * 2;
+        const y = webp.readUIntLE(header + 3, 3) * 2;
+        const width = webp.readUIntLE(header + 6, 3) + 1;
+        const height = webp.readUIntLE(header + 9, 3) + 1;
+        const duration = webp.readUIntLE(header + 12, 3);
+        const flags = webp[header + 15];
+        const subchunk = webp.toString("ascii", header + 16, header + 20);
+        assert.equal(x, 0, `${file} frame ${frames} x offset`);
+        assert.equal(y, 0, `${file} frame ${frames} y offset`);
+        assert.equal(width, 512, `${file} frame ${frames} width`);
+        assert.equal(height, 352, `${file} frame ${frames} height`);
+        assert.equal(flags & 2, 2, `${file} frame ${frames} must use no-blend`);
+        assert.equal(flags & 1, 0, `${file} frame ${frames} must not dispose`);
+        assert.equal(subchunk, frames === 0 ? "VP8 " : "VP8L", `${file} frame ${frames} encoding`);
+        if (frames === 0) {
+          assert.ok(webp.subarray(header + 16, header + size).equals(icon.subarray(12)), file);
+        }
+        // Round absolute timestamps to avoid accumulating 17 ms rounding drift.
+        const expected =
+          frames === 0
+            ? 68
+            : Math.round(((frames + 1) * 1000) / 60) - Math.round((frames * 1000) / 60);
+        assert.equal(duration, expected, `${file} frame ${frames} duration`);
+        frames += 1;
+        totalDuration += duration;
       }
-      durations.push(webp.readUIntLE(offset + 8 + 12, 3));
+      offset += 8 + size + (size % 2);
     }
-    offset += 8 + size + (size % 2);
+    assert.equal(frames, 72, `${file} frame count`);
+    assert.equal(totalDuration, 1251, `${file} intro duration`);
   }
-  // One icon, three unchanged corner patches for decoder startup, 71 motion frames.
-  assert.deepEqual(durations, Array(75).fill(17));
 });
 
 function driveFrames(frames, count, start = 400, interval = 16.67) {
@@ -385,6 +414,57 @@ test("the intro waits for Home, steady frames and the last WebP frame before fad
   assert.equal(guard.isSplashVisible(), false);
   key(13);
   assert.equal(blocked, 1);
+});
+
+test("the launch intro plays the selected launcher icon WebP", () => {
+  const { document, guard, requests, frames } = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV,
+    storage: { appIconOption: "arctic_blue" }
+  });
+  const splash = document.getElementById("nuvio-startup-splash");
+  assert.match(splash.innerHTML, /assets\/brand\/ic_splash_logo_arctic_blue\.webp/);
+  guard.ready();
+  driveFrames(frames, 10, 400, 16.67);
+  assert.equal(requests[0].src, "assets/brand/splash_arctic_blue.webp");
+
+  const quoted = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV,
+    storage: { appIconOption: '"rose_gold"' }
+  });
+  assert.match(
+    quoted.document.getElementById("nuvio-startup-splash").innerHTML,
+    /ic_splash_logo_rose_gold\.webp/
+  );
+  quoted.guard.ready();
+  driveFrames(quoted.frames, 10, 400, 16.67);
+  assert.equal(quoted.requests[0].src, "assets/brand/splash_rose_gold.webp");
+});
+
+test("static launch and unknown selections use the launcher icon artwork", () => {
+  const staticHarness = createHarness({
+    launchIntro: true,
+    userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 3.0) Chrome/47.0.2526.69 TV Safari/537.36",
+    storage: { appIconOption: "emerald" }
+  });
+  const staticSplash = staticHarness.document.getElementById("nuvio-startup-splash");
+  assert.equal(staticSplash.className, "is-launch-intro is-launch-intro-static");
+  assert.match(staticSplash.innerHTML, /assets\/brand\/ic_splash_logo_emerald\.webp/);
+  assert.equal(staticHarness.requests.length, 0);
+
+  const fallback = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV,
+    storage: { appIconOption: "not-a-real-icon" }
+  });
+  assert.match(
+    fallback.document.getElementById("nuvio-startup-splash").innerHTML,
+    /assets\/brand\/ic_splash_logo\.webp/
+  );
+  fallback.guard.ready();
+  driveFrames(fallback.frames, 10, 400, 16.67);
+  assert.equal(fallback.requests[0].src, "assets/brand/splash.webp");
 });
 
 test("a busy webOS startup releases the static icon without playing a late animation", () => {

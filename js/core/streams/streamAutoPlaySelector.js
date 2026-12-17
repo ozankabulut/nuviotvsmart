@@ -34,13 +34,33 @@ function normalizeSource(value) {
   return STREAM_AUTO_PLAY_SOURCE[source] ? source : STREAM_AUTO_PLAY_SOURCE.ALL_SOURCES;
 }
 
+// Android (Kotlin) accepts leading inline flags such as the "(?is)" of its
+// "No Remux/HDR" preset; JS RegExp does not, so they become constructor flags.
+export function compileAutoPlayRegex(regexPattern) {
+  let pattern = String(regexPattern || "").trim();
+  let flags = "i";
+  const inline = /^\(\?([imsx]+)\)/.exec(pattern);
+  if (inline) {
+    pattern = pattern.slice(inline[0].length);
+    if (inline[1].includes("s")) flags += "s";
+    if (inline[1].includes("m")) flags += "m";
+  }
+  try {
+    return new RegExp(pattern, flags);
+  } catch (error) {
+    // shortcut: Chromium < 62 (Tizen 4) has no dotAll, "." then stops at line breaks.
+    if (!flags.includes("s")) throw error;
+    return new RegExp(pattern, flags.replace("s", ""));
+  }
+}
+
 export function isRegexSelectionConfigured(regexPattern) {
   const pattern = normalizeStreamMatchPattern(regexPattern).trim();
   if (!pattern || !/[a-z0-9]/i.test(pattern)) {
     return false;
   }
   try {
-    new RegExp(pattern, "i");
+    compileAutoPlayRegex(pattern);
     return true;
   } catch (_) {
     return false;
@@ -114,6 +134,31 @@ function streamBingeGroup(stream = {}) {
   ).trim();
 }
 
+function streamAddonName(stream = {}) {
+  return String(
+    stream?.addonName || stream?.raw?.addonName || stream?.streamOrigin?.addonName || ""
+  ).trim();
+}
+
+export function isStreamFromAddon(stream = {}, addonName = "") {
+  const preferred = String(addonName || "").trim();
+  return Boolean(preferred && streamAddonName(stream) === preferred);
+}
+
+export function orderStreamsByPreferredAddon(streams = [], preferredAddonName = "") {
+  const list = Array.isArray(streams) ? streams.filter(Boolean) : [];
+  const preferred = String(preferredAddonName || "").trim();
+  if (!preferred || list.length <= 1) {
+    return list.slice();
+  }
+  const first = [];
+  const rest = [];
+  list.forEach((stream) => {
+    (isStreamFromAddon(stream, preferred) ? first : rest).push(stream);
+  });
+  return first.length ? [...first, ...rest] : list.slice();
+}
+
 /** The stream whose plugin variant continues the saved group when the strings are not equal. */
 function findPluginBingeGroupMatchStream(streams = [], targetGroup = "") {
   const group = String(targetGroup || "").trim();
@@ -178,9 +223,25 @@ function buildExcludeRegex(pattern) {
 }
 
 export function selectAutoPlayStream(streams, options = {}) {
-  const list = Array.isArray(streams) ? streams.filter(Boolean) : [];
-  if (!list.length) {
+  const rawList = Array.isArray(streams) ? streams.filter(Boolean) : [];
+  if (!rawList.length) {
     return null;
+  }
+  const preferredAddonName = String(options.preferredAddonName || "").trim();
+  const list = orderStreamsByPreferredAddon(rawList, preferredAddonName);
+  if (preferredAddonName && !options.bingeGroupOnly) {
+    const watched = list.filter((stream) => isStreamFromAddon(stream, preferredAddonName));
+    // Android tries the watched addon's filename match and normal selection
+    // before falling back to another addon's filename match.
+    if (watched.length && watched.length < list.length) {
+      const watchedSelection = selectAutoPlayStream(watched, {
+        ...options,
+        preferredAddonName: ""
+      });
+      if (watchedSelection) {
+        return watchedSelection;
+      }
+    }
   }
   const filename = (stream) =>
     stream?.behaviorHints?.filename || stream?.raw?.behaviorHints?.filename;
@@ -270,7 +331,7 @@ export function selectAutoPlayStream(streams, options = {}) {
   }
   let includeRegex;
   try {
-    includeRegex = new RegExp(pattern, "i");
+    includeRegex = compileAutoPlayRegex(pattern);
   } catch (_) {
     return null;
   }

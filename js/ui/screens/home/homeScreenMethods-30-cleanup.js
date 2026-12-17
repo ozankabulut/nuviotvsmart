@@ -32,6 +32,14 @@ export function createHomeScreenMethods30() {
         this.unsubscribeInstalledAddonChanges();
         this.unsubscribeInstalledAddonChanges = null;
       }
+      if (this.unsubscribeSimklRewatch) {
+        this.unsubscribeSimklRewatch();
+        this.unsubscribeSimklRewatch = null;
+      }
+      if (this.homeSimklRewatchRefreshTimer) {
+        clearTimeout(this.homeSimklRewatchRefreshTimer);
+        this.homeSimklRewatchRefreshTimer = null;
+      }
       this.homeBackgroundRefreshPending = false;
       this.homeBackgroundRefreshPreserveReturnState = false;
       this.homeBackgroundRefreshReason = "";
@@ -98,6 +106,7 @@ export function createHomeScreenMethods30() {
       this.cancelFocusedPosterFlow();
       this.clearFocusedPosterFlowState();
       this.collapseFocusedPoster();
+      this.resetModernRowFade?.();
       this.clearHomeTrailerLayers();
       this.teardownGridStickyHeader();
       this.teardownModernTrackScrollPagination();

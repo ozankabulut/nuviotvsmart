@@ -13,6 +13,23 @@ export function createPlayerScreenMethods71() {
       }
       const keyCode = Number(event?.keyCode || 0);
       const isBackKey = isBackEvent(event);
+      if (this.subtitleSyncPanelVisible) {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        if (isBackKey) {
+          this.closeSubtitleSyncPanel();
+          return;
+        }
+        if (isSelectKeyCode(keyCode)) {
+          if (this.subtitleSyncPanelIgnoreSelect || event?.repeat) {
+            return;
+          }
+        } else {
+          this.subtitleSyncPanelIgnoreSelect = false;
+        }
+        this.handleSubtitleSyncPanelKey(event);
+        return;
+      }
       if (this.isStartupErrorVisible()) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
@@ -304,6 +321,9 @@ export function createPlayerScreenMethods71() {
           return;
         }
         if (keyCode === 38 || keyCode === 40) {
+          if (this.seekPreviewSeconds != null && this.seekCommitTimer == null && this.seekPreviewCommitOnRelease) {
+            this.cancelSeekPreview({ commit: false });
+          }
           this.setControlsVisible(true, { focus: true });
           return;
         }
@@ -322,11 +342,17 @@ export function createPlayerScreenMethods71() {
         }
         if (keyCode === 38) {
           this.autoHideControlsAfterSeek = false;
+          if (this.seekPreviewSeconds != null && this.seekCommitTimer == null && this.seekPreviewCommitOnRelease) {
+            this.cancelSeekPreview({ commit: false });
+          }
           this.setControlsVisible(true, { focus: true });
           return;
         }
         if (keyCode === 40) {
           this.autoHideControlsAfterSeek = false;
+          if (this.seekPreviewSeconds != null && this.seekCommitTimer == null && this.seekPreviewCommitOnRelease) {
+            this.cancelSeekPreview({ commit: false });
+          }
           this.setControlsVisible(true, { focus: true });
           return;
         }
@@ -373,6 +399,9 @@ export function createPlayerScreenMethods71() {
         if (keyCode === 38) {
           this.stickyProgressFocus = false;
           this.autoHideControlsAfterSeek = false;
+          if (this.seekPreviewSeconds != null && this.seekCommitTimer == null && this.seekPreviewCommitOnRelease) {
+            this.cancelSeekPreview({ commit: false });
+          }
           if (this.focusSkipIntroButton()) {
             return;
           }
@@ -382,6 +411,9 @@ export function createPlayerScreenMethods71() {
         if (keyCode === 40) {
           this.stickyProgressFocus = false;
           this.autoHideControlsAfterSeek = false;
+          if (this.seekPreviewSeconds != null && this.seekCommitTimer == null && this.seekPreviewCommitOnRelease) {
+            this.cancelSeekPreview({ commit: false });
+          }
           this.controlFocusZone = "buttons";
           this.syncControlFocusDom();
           return;
@@ -416,6 +448,22 @@ export function createPlayerScreenMethods71() {
         return;
       }
       if (isSelectKeyCode(keyCode)) {
+        if (this.subtitleControlHoldPending) {
+          event?.preventDefault?.();
+          return;
+        }
+        const controls = this.getControlDefinitions();
+        const currentControl = controls[this.controlFocusIndex] || null;
+        if (currentControl?.action === "subtitleDialog") {
+          event?.preventDefault?.();
+          this.subtitleControlHoldPending = {
+            longPressed: false,
+            timer: setTimeout(() => {
+              this.triggerSubtitleControlLongPress?.();
+            }, 500)
+          };
+          return;
+        }
         this.performFocusedControl();
         return;
       }

@@ -2,8 +2,14 @@
 import * as internals from "./playerController.js";
 
 export function createPlayerControllerMethods12() {
-  const { Platform, nativeVideoEngine, WEBOS_MEDIA_TYPE_PROBE_TIMEOUT_MS, classifyWebPlaybackHeaders, isBrowserRestrictedPlaybackHeader } =
-    internals;
+  const {
+    Platform,
+    nativeVideoEngine,
+    WEBOS_MEDIA_TYPE_PROBE_TIMEOUT_MS,
+    classifyWebPlaybackHeaders,
+    isBrowserRestrictedPlaybackHeader,
+    normalizeHttpHeaderEntries
+  } = internals;
 
   return {
     getPlaybackEngineCandidates(url, sourceType = null, itemType = this.currentItemType) {
@@ -298,11 +304,12 @@ export function createPlayerControllerMethods12() {
       if (!headers || typeof headers !== "object") {
         return {};
       }
-      const entries = Object.entries(headers)
-        .map(([key, value]) => [String(key || "").trim(), String(value ?? "").trim()])
-        .filter(([key, value]) => key && value)
-        .filter(([key]) => this.shouldForwardHeaderToHls(key));
+      const entries = normalizeHttpHeaderEntries(headers).filter(([key]) => key.toLowerCase() !== "range");
       return Object.fromEntries(entries);
+    },
+    headersForHls(headers) {
+      const normalized = this.normalizePlaybackHeaders(headers);
+      return Object.fromEntries(Object.entries(normalized).filter(([key]) => this.shouldForwardHeaderToHls(key)));
     },
     async probeRemoteMediaSourceType(url, requestHeaders = {}) {
       if (!Platform.isWebOS() || !this.isRemoteDirectHttpSource(url)) {
