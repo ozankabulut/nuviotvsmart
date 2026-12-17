@@ -1,6 +1,23 @@
 import { VIDAA_PROXY_TOKEN, VIDAA_PROXY_URL } from "../../config.js";
 
-const DEFAULT_RESOLVE_TIMEOUT_MS = 15000;
+const DEFAULT_RESOLVE_TIMEOUT_MS = 6000;
+
+function isMediaContentType(contentType = "") {
+  const ct = String(contentType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return /^(?:video|audio)\//.test(ct) || ct.includes("mpegurl") || ct.includes("dash+xml");
+}
+
+function isKnownDashEndpoint(rawUrl = "", sourceType = "") {
+  if (/dash\+xml/i.test(String(sourceType || ""))) return true;
+  try {
+    return new URL(rawUrl).pathname.toLowerCase().endsWith(".mpd");
+  } catch {
+    return /\.mpd(?:$|\?)/i.test(String(rawUrl || ""));
+  }
+}
 
 function isKnownHlsEndpoint(rawUrl = "", sourceType = "") {
   if (/mpegurl/i.test(String(sourceType || ""))) return true;
@@ -152,8 +169,16 @@ export async function resolveVidaaEdgePlayback(
     });
     if (!response.ok) return null;
     const data = await response.json();
+    const upstreamStatus = Number(data?.status || 0);
+    // Fail open whenever the edge Worker itself was rejected (e.g. 403/427
+    // datacenter IP block on Pixeldrain/HubCloud/PlavioHD) so the TV plays the
+    // original URL directly from the user's own IP without poisoning sourceType.
+    if (!Number.isFinite(upstreamStatus) || upstreamStatus < 200 || upstreamStatus >= 400) {
+      return null;
+    }
     const finalUrl = String(data?.finalUrl || rawUrl).trim() || rawUrl;
     const resolvedType = String(data?.contentType || "").trim();
+    const safeMediaType = isMediaContentType(resolvedType) ? resolvedType : "";
     const isHls =
       Boolean(data?.isHls) ||
       /mpegurl/i.test(resolvedType) ||
@@ -176,11 +201,15 @@ export async function resolveVidaaEdgePlayback(
       };
     }
 
-    if (data?.directOk === false && (restrictedHeaders || notWebReady || hasHeaders)) {
+    if (
+      data?.directOk === false &&
+      !isKnownDashEndpoint(finalUrl, safeMediaType || sourceType) &&
+      (restrictedHeaders || notWebReady || hasHeaders)
+    ) {
       return {
         url: buildVidaaEdgeUrl("/seg", finalUrl, requestHeaders),
         resolvedUrl: finalUrl,
-        sourceType: resolvedType || sourceType,
+        sourceType: safeMediaType || sourceType,
         preferEngine: null,
         mode: "stream-headers",
         redirected
@@ -190,7 +219,7 @@ export async function resolveVidaaEdgePlayback(
     return {
       url: finalUrl,
       resolvedUrl: finalUrl,
-      sourceType: resolvedType || sourceType,
+      sourceType: safeMediaType || sourceType,
       preferEngine: null,
       mode: redirected ? "redirect-resolved" : "direct",
       redirected

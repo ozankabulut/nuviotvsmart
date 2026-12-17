@@ -121,16 +121,36 @@ export default {
 
     try {
       if (reqUrl.pathname === "/resolve") {
-        const probeHeaders = { ...forwardedHeaders, Range: "bytes=0-1" };
+        const probeHeaders = { ...forwardedHeaders, Range: "bytes=0-15" };
         const { response, finalUrl, redirected } = await fetchFollowingSafeRedirects(
           targetUrl,
           probeHeaders
         );
         const status = response.status;
         const contentType = response.headers.get("content-type") || "";
-        await response.body?.cancel?.();
-
-        const isHls = isLikelyHlsUrlOrType(finalUrl, contentType);
+        let isHls = isLikelyHlsUrlOrType(finalUrl, contentType);
+        if (
+          !isHls &&
+          status >= 200 &&
+          status < 400 &&
+          (!contentType || /^text\/|octet-stream/i.test(contentType))
+        ) {
+          try {
+            const reader = response.body?.getReader?.();
+            if (reader) {
+              const first = await reader.read();
+              await reader.cancel();
+              if (first?.value?.byteLength) {
+                const head = new TextDecoder().decode(first.value.slice(0, 16)).trimStart();
+                if (head.startsWith("#EXTM3U")) isHls = true;
+              }
+            }
+          } catch {
+            // ignore body sniff errors
+          }
+        } else {
+          await response.body?.cancel?.();
+        }
         let directOk =
           Object.keys(forwardedHeaders).length === 0 ? status >= 200 && status < 400 : false;
         if (Object.keys(forwardedHeaders).length > 0 && status >= 200 && status < 400) {

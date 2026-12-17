@@ -191,6 +191,30 @@ for (const bad of [
     assert.equal(headerStream.mode, "stream-headers");
     assert.match(headerStream.url, /^https:\/\/edge-fixture\.invalid\/seg\?/);
     assert.ok(buildVidaaEdgeUrl("/sub", "https://subs.example.test/tr.srt").includes("/sub?"));
+
+    // Datacenter IP blocks (403/427 text/html on Pixeldrain/HubCloud/PlavioHD) must fail open (null)
+    // so the TV plays directly without sourceType being poisoned to text/html or forced through /seg.
+    for (const blockedStatus of [403, 427]) {
+      const blocked = await resolveVidaaEdgePlayback(
+        "https://pixeldrain.dev/api/file/abc?download",
+        {
+          requestHeaders: { Referer: "https://site.example.test/" },
+          restrictedHeaders: true,
+          fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+              finalUrl: "https://pixeldrain.dev/api/file/abc?download",
+              status: blockedStatus,
+              contentType: "text/html; charset=utf-8",
+              isHls: false,
+              directOk: false,
+              redirected: false
+            })
+          })
+        }
+      );
+      assert.equal(blocked, null, `upstream ${blockedStatus} must fail open to direct playback`);
+    }
   } finally {
     globalThis.__NUVIO_ENV__ = prevEnv;
   }
