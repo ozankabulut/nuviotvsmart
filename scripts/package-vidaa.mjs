@@ -126,13 +126,16 @@ async function packageVidaa() {
       JSON.stringify(`./${alias}`)
     );
   }
+  const robotsMeta = '<meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />';
+  const vidaaIndex = versionedIndex.replace("<head>", `<head>\n    ${robotsMeta}`);
   const vidaaEntry = versionedIndex.replace(
     "<head>",
-    `<head>\n    <meta name="nuvio-build" content="${buildId}" />\n    <script>window.__NUVIO_PLATFORM__ = "vidaa";</script>`
+    `<head>\n    ${robotsMeta}\n    <meta name="nuvio-build" content="${buildId}" />\n    <script>window.__NUVIO_PLATFORM__ = "vidaa";</script>`
   );
   await Promise.all([
-    writeFile(indexPath, versionedIndex),
+    writeFile(indexPath, vidaaIndex),
     writeFile(path.join(vidaaDistDir, "vidaa.html"), vidaaEntry),
+    writeFile(path.join(vidaaDistDir, "robots.txt"), "User-agent: *\nDisallow: /\n"),
     writeFile(path.join(vidaaDistDir, "sw.js"), versionedWorker),
     cp(path.join(rootDir, "manifest.json"), path.join(vidaaDistDir, "manifest.json")),
     ...Array.from(assetAliases, ([asset, alias]) =>
