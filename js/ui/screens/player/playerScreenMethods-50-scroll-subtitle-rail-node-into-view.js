@@ -177,12 +177,53 @@ export function createPlayerScreenMethods50() {
         (!this.getAudioEntries().length && this.isTrackDiscoveryWindowPending())
       );
     },
-    clearStartupAudioPreferenceRetry() {
+    hasExplicitStartupAudioOptions(audioOptions = this.collectAudioOptionItems()) {
+      return (Array.isArray(audioOptions) ? audioOptions : []).some((option) => option && !option.entry?.implicitAudioTrack);
+    },
+    isStartupAudioTrackListComplete(audioOptions = this.collectAudioOptionItems()) {
+      if (!Environment.isWebOS()) {
+        return false;
+      }
+      if (this.manifestLoading) {
+        return false;
+      }
+      if (Array.isArray(this.manifestAudioTracks) && this.manifestAudioTracks.length > 0) {
+        return true;
+      }
+      const canDiscoverEmbedded = typeof this.canDiscoverEmbeddedAudioTracks === "function" && this.canDiscoverEmbeddedAudioTracks();
+      const probeUrl = typeof this.getTrackProbeUrl === "function" ? this.getTrackProbeUrl() : "";
+      if (!this.hasExplicitStartupAudioOptions(audioOptions)) {
+        if (!canDiscoverEmbedded) {
+          return false;
+        }
+        // A video-only direct file keeps only the synthetic placeholder. Once
+        // the embedded probe succeeds with no audio tracks, or the bounded
+        // startup window ends, there is no track to select and the gate settles.
+        const embeddedProbeEmpty = Boolean(
+          probeUrl &&
+          this.lastEmbeddedTrackProbeUrl === probeUrl &&
+          !this.embeddedAudioLoading &&
+          (!Array.isArray(this.embeddedAudioTracks) || this.embeddedAudioTracks.length === 0)
+        );
+        return Boolean(this.startupAudioPreferenceRetryExhausted) || embeddedProbeEmpty;
+      }
+      if (!canDiscoverEmbedded) {
+        return true;
+      }
+      return Boolean(
+        probeUrl &&
+        this.lastEmbeddedTrackProbeUrl === probeUrl &&
+        Array.isArray(this.embeddedAudioTracks) &&
+        this.embeddedAudioTracks.length > 0
+      );
+    },
+    clearStartupAudioPreferenceRetry({ exhausted = false } = {}) {
       if (this.startupAudioPreferenceRetryTimer) {
         clearTimeout(this.startupAudioPreferenceRetryTimer);
         this.startupAudioPreferenceRetryTimer = null;
       }
       this.startupAudioPreferenceRetryDeadline = 0;
+      this.startupAudioPreferenceRetryExhausted = Boolean(exhausted);
     },
     isTizenAvPlayStartupAudioRetryPending() {
       return Boolean(
@@ -204,12 +245,15 @@ export function createPlayerScreenMethods50() {
         return false;
       }
 
+      if (this.startupAudioPreferenceRetryExhausted) {
+        return false;
+      }
       const now = Date.now();
       if (!Number(this.startupAudioPreferenceRetryDeadline || 0)) {
         this.startupAudioPreferenceRetryDeadline = now + STARTUP_AUDIO_PREFERENCE_RETRY_WINDOW_MS;
       }
       if (now >= Number(this.startupAudioPreferenceRetryDeadline || 0)) {
-        this.clearStartupAudioPreferenceRetry();
+        this.clearStartupAudioPreferenceRetry({ exhausted: true });
         return false;
       }
       if (this.startupAudioPreferenceRetryTimer) {
@@ -222,10 +266,22 @@ export function createPlayerScreenMethods50() {
           this.clearStartupAudioPreferenceRetry();
           return;
         }
+        if (this.startupAudioPreferenceRetryExhausted) {
+          this.clearStartupAudioPreferenceRetry({ exhausted: true });
+          return;
+        }
+        const callbackNow = Date.now();
+        if (
+          Number(this.startupAudioPreferenceRetryDeadline || 0) > 0 &&
+          callbackNow >= Number(this.startupAudioPreferenceRetryDeadline || 0)
+        ) {
+          // The bounded window ended; do not start another probe or reopen it.
+          this.clearStartupAudioPreferenceRetry({ exhausted: true });
+        }
         if (typeof PlayerController.syncAvPlayTrackInfo === "function") {
           PlayerController.syncAvPlayTrackInfo({ force: true });
         }
-        if (canRetryWebOsTracks) {
+        if (canRetryWebOsTracks && !this.startupAudioPreferenceRetryExhausted) {
           this.loadEmbeddedSubtitleTracks();
           this.loadManifestTrackDataForCurrentStream(this.activePlaybackUrl || this.getCurrentStreamCandidate()?.url || null);
         }

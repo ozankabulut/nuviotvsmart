@@ -1,4 +1,5 @@
 var audioTranscode = require("./audioTranscode");
+var playbackBuffer = require("./playbackBuffer");
 var fs = require("fs");
 var http = require("http");
 var path = require("path");
@@ -48,6 +49,8 @@ function patchWebOsMediaRuntimeCode(code, filename) {
   source = require("../../tizen/runtime/playback-http2-fallback-patch.cjs")(source);
   source = require("../../tizen/runtime/playback-connection-reuse-patch.cjs")(source);
   source = require("../../tizen/runtime/enginefs-cache-routes-patch.cjs")(source);
+  source = require("../../tizen/runtime/enginefs-upload-speed-patch.cjs")(source);
+  source = require("../../tizen/runtime/enginefs-seeds-patch.cjs")(source);
   source = require("../../tizen/runtime/usenet-nzb-selection-patch.cjs")(source);
   source = require("../../tizen/runtime/usenet-provider-test-patch.cjs")(source);
   source = require("../../tizen/runtime/usenet-stats-patch.cjs")(source);
@@ -193,6 +196,7 @@ function installImageProxyHttpHook() {
         return;
       }
       if (audioTranscode.handle(req, res)) return;
+      if (playbackBuffer.handle(req, res)) return;
       if (supabaseProxyHandler(req, res)) {
         return;
       }

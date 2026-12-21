@@ -1,10 +1,10 @@
 {
   "id": "space.nuvio.webos",
-  "version": "1.6.5",
+  "version": "1.8.0",
   "vendor": "Nuvio Media",
   "type": "web",
   "main": "index.html",
-  "title": "Nuvio TV",
+  "title": "Nuvio",
   "appDescription": "Bring your sources together in one TV library.",
   "keywords": ["streaming", "video", "media", "tv"],
   "category": "entertainment",

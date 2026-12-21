@@ -176,7 +176,12 @@ export function createPlayerScreenMethods46() {
       // ASS branch: fetch the raw body and render through ass.js when
       // detected. Native AVPlay subtitle handling cannot consume ASS text,
       // so the HTML overlay (or ass.js overlay) is the only presentation.
-      if (Environment.isWebOS() || Environment.isVidaa() || (Environment.isTizen() && PlayerController.isUsingAvPlay?.())) {
+      if (
+        Environment.isWebOS() ||
+        Environment.isVidaa() ||
+        PlayerController.video?.loadNativeSource ||
+        (Environment.isTizen() && PlayerController.isUsingAvPlay?.())
+      ) {
         let raw = null;
         try {
           raw = await this.fetchSubtitleRawBody(sourceUrl, {

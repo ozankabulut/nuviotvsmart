@@ -17,13 +17,18 @@
 
 ## Get Nuvio TV
 
-Nuvio TV supports **Samsung Tizen TVs from 2018 onward (Tizen 4+)**, **LG webOS TVs from 2020 onward (webOS 5+)**, and **Hisense VIDAA OS (Experimental Port)**.
-The startup compatibility baseline is Samsung Tizen 4.0 / Chromium 56, LG webOS 5.0 / Chromium 68, and Hisense VIDAA OS (Chromium / WebKit runtime).
+Nuvio TV supports **Samsung Tizen TVs from 2017 onward (Tizen 3+)**, **LG webOS TVs from 2016 onward (webOS 3+)**, **Vega OS 2.0**, and **Hisense VIDAA OS (Experimental Port)**.
+The startup compatibility baseline is Samsung Tizen 3.0 / Chromium 47, LG webOS 3.0 / Chromium 38, and Hisense VIDAA OS (Chromium / WebKit runtime).
+
+The package ships two application bundles built from the same source: the current bundle for Chromium 56 and newer, and an ES5 bundle for older engines. The boot guard selects the correct one before the app starts, so the package, app id, data and UI are the same on every supported TV. Only the JavaScript engine target changes.
 
 Platform capabilities are intentionally version-dependent:
 
 - **Hisense VIDAA OS (Experimental Port)** — TV remote navigation, a fixed TV canvas, and playback through the TV runtime's HTML video backend, with native HLS preferred when supported. Audio and subtitle availability depends on the TV firmware.
-
+- **Amazon Fire TV Stick with Vega OS 2.0** — Fire TV Stick 4K Select (2025), Fire TV Stick HD (2nd Gen, 2026) and Fire TV Stick 4K (3rd Gen, 2026). Check **Settings → My Fire TV → About** and [Amazon's device list](https://developer.amazon.com/docs/vega/2.0/vega-release-notes). For Fire OS devices, including earlier Android-based Sticks, use [Nuvio for Android TV](https://github.com/NuvioMedia/NuvioTV).
+- **LG webOS 3.x** — the app, direct playback and external subtitles are supported. The companion service (embedded track metadata and torrent/P2P) and plugins are unavailable because the runtime has neither Node 8 nor WebAssembly; trailers are unavailable because Chromium 38 cannot run the trailer embed.
+- **LG webOS 4.x** — the app, direct playback and external subtitles are supported. The companion service (embedded track metadata and torrent/P2P) is unavailable because webOS 4 runs Node 0.12; plugin execution requires webOS 5.
+- **Samsung Tizen 3.x** — the app and direct playback are supported, but torrent/P2P and plugins are unavailable by design.
 - **Samsung Tizen 4.x** — the app and direct playback are supported, but torrent/P2P playback is unavailable by design. Some advanced audio and subtitle features may also be limited.
 - **Samsung Tizen 5.x** — torrent/P2P playback is supported through the bundled local EngineFS service. The packaged PluginService, plugin execution and remote plugin synchronization also run on Tizen 5.x, including the Node 4.4.3 service runtime of Tizen 5.5.
 - **Samsung Tizen 6+** — torrent/P2P and the packaged PluginService are supported. Plugin execution requires the packaged service plus the TV runtime's Worker and WebAssembly support. Tizen 6 and later use the same current Tizen service pipeline.
@@ -38,6 +43,7 @@ On Tizen 5+ and LG webOS, torrent/P2P uses only the bundled local companion serv
 - [Nuvio TV Installer for Android](https://github.com/NuvioMedia/NuvioTVSmart/releases/latest) as an APK for phones and tablets
 
 Each release carries the latest [Nuvio TV Installer](https://github.com/NuvioMedia/NuvioTVSmart-Installer/releases/latest), which has its own versions and updates itself.
+
 - [Samsung Tizen WGT](https://github.com/NuvioMedia/NuvioTVSmart/releases/latest) for manual installation
 - [LG webOS Homebrew repository](https://raw.githubusercontent.com/NuvioMedia/NuvioTVWebOS/main/webosbrew/apps.json)
 - [LG webOS IPK](https://github.com/NuvioMedia/NuvioTVSmart/releases/latest) for manual installation
@@ -104,11 +110,25 @@ These are ideas I wrote down so I don't forget them, not plans. Any of them coul
 - **Splitting the VIDAA CSS.** `css/components-61.css` is about 1,500 lines in one file. Easier to read if split, but moving CSS around without a TV to check on can break layouts.
 - **Keeping up with upstream.** Rebasing often keeps the VIDAA changes small, but every rebase can quietly break something on VIDAA unless someone retests on a TV.
 
-### Tizen and webOS self-updates
+### Amazon Fire TV Stick · Vega OS
 
-Both Samsung Tizen and LG webOS builds include the in-app self-update flow. The app checks GitHub Releases in the background and shows a banner when a newer version is available. `Settings > About` exposes the shared controls: **Automatic update banner** (on by default), **Install updates automatically** (off by default, so updates stay manual unless enabled), **Notify after automatic updates** (shown when automatic installs are on) and **Check for updates**. With automatic installs off, the banner offers manual **Download** and **Install** actions with the release size and notes.
+1. Update to Vega OS 2.0. Follow Amazon's [Developer Mode setup](https://developer.amazon.com/docs/vega/2.0/developer-mode) and [TCP/IP instructions](https://developer.amazon.com/docs/vega/0.22/vda-over-tcpip). Note the Stick's IP address before switching Connection Mode to TCP/IP on port 5555.
+2. On the same trusted network, open Nuvio TV Installer on Windows, macOS, Linux, Android, iPhone or iPad. Select **Vega OS**, enter the IP and choose a GitHub version or a local ARMv7 `.vpkg`. Choose **Install**, then **Launch**. If the release has no Vega package, use a local build. Discovery checks VDA on local SSDP devices (desktop and Android) or the local subnet (iOS). Enter the IP manually if the Stick is missing. **Logs** exports the last 128 KiB of available Nuvio logs using Amazon loggingctl. Review the file before sharing it.
+3. For updates, install the newer package over the existing app. Uninstalling first can erase local data. Disable network debugging after use. Never forward port 5555 to the internet.
 
-> **First manual update required:** builds up to 1.6.1 do not include the complete self-update flow. Install **1.6.2 or newer once manually** with Nuvio TV Installer or the release package for your TV. After that, future releases can be installed directly from the TV; the installer is needed again only for structural updates or downgrades.
+The app checks for newer stable GitHub releases at startup and in **Settings → About**. It prompts only when the matching ARMv7 package is available. Sideloaded builds use the Installer for installation and for native package updates; web-interface updates install on the TV itself as described below. An external scheduler can run the [Installer CLI](https://github.com/NuvioMedia/NuvioTVSmart-Installer) while VDA is reachable. See [Vega build and test notes](vega/README.md) for limitations and [Vega update notes](docs/vega-updates.md) for the update design and sources.
+
+### Tizen, webOS and Vega self-updates
+
+Samsung Tizen, LG webOS and Vega OS builds include the in-app self-update flow. The app checks GitHub Releases in the background and shows a banner when a newer version is available. `Settings > About` exposes the shared controls: **Automatic update banner** (on by default), **Install updates automatically** (off by default, so updates stay manual unless enabled), **Notify after automatic updates** (shown when automatic installs are on) and **Check for updates**. With automatic installs off, the banner offers manual **Download** and **Install** actions with the release size and notes. Vega uses the same flow for the web interface; its native package still uses Nuvio TV Installer (see below).
+
+> **First manual update required:** builds up to 1.6.1 do not include the complete self-update flow, and Vega OS support starts with **Smart 1.7.0** and **Installer 2.1.0**. Universal Vega zoom and adaptive audio AutoSync arrive with **Smart 1.8.0** and **Installer 2.1.1**. Install a build with the updater **once manually** with Nuvio TV Installer or the release package for your TV. After that, compatible interface updates install directly on the TV. Use the Installer for native package changes and downgrades.
+
+### Vega updates
+
+For the first installation, select **Vega OS** in Installer 2.1.0 or later. Choose the GitHub release or its ARMv7 `.vpkg`. Leave the UI ZIP to the app. Installing a lower native version than the previous package or active interface pauses automatic updates. To resume, enable **Install updates automatically** in **Settings → About**.
+
+On Vega OS 2.0 the native shell (`.vpkg`) cannot replace itself. Each release publishes the ARMv7 package together with a shell-matched web-interface archive (`NuvioTV-Vega-UI-<version>-<shell>.zip`) containing the app bundle, player chunk, CSS and translations. The in-app updater verifies the archive SHA-256 against the GitHub release digest, checks its manifest against the installed shell, stores it in IndexedDB and activates it on the next launch. A failed launch rolls back to the previous web interface or to the package's bundled UI. Updates that change native code, packaged assets or the loader get a new shell hash and are not offered as web updates: download and install those with Nuvio TV Installer (or from Amazon Appstore where available).
 
 ### Tizen updates
 
@@ -140,6 +160,9 @@ npm run package:tizen
 npm run package:tizen:store
 npm run package:webos
 npm run package:vidaa
+# Vega SDK 2.0 on PATH
+npm ci --prefix vega
+npm run package:vega
 ```
 
 `npm run build` emits the modern `app.bundle.js` and the ES5 `app.bundle.legacy.js`; the boot guard loads the matching bundle at runtime. Both are included in the same WGT/IPK.

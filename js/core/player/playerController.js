@@ -12,6 +12,7 @@ import {
 import { Platform } from "../../platform/index.js";
 import { TizenPlaybackProxy } from "../../platform/tizen/tizenPlaybackProxy.js";
 import { WebOsPlaybackProxy } from "../../platform/webos/webosPlaybackProxy.js";
+import { WebOsPlaybackBuffer } from "../../platform/webos/webosPlaybackBuffer.js";
 import { WatchProgressSyncService } from "../profile/watchProgressSyncService.js";
 import { nativeVideoEngine } from "./engines/nativeVideoEngine.js";
 import { hlsJsEngine } from "./engines/hlsJsEngine.js";
@@ -88,6 +89,7 @@ export {
   Platform,
   TizenPlaybackProxy,
   WebOsPlaybackProxy,
+  WebOsPlaybackBuffer,
   WatchProgressSyncService,
   nativeVideoEngine,
   hlsJsEngine,
@@ -345,6 +347,7 @@ export const PlayerController = {
   lastHlsErrorDiagnostic: null,
   hlsBufferStallWarningTimer: null,
   currentPlaybackUrl: "",
+  webOsPlaybackBufferSessionId: "",
   currentPlaybackHeaders: {},
   currentPlaybackMediaSourceType: null,
   currentClearKeys: null,

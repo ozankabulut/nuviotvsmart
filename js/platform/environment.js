@@ -5,12 +5,21 @@ export const Environment = {
     return Platform.isWebOS();
   },
 
+  // These platforms read embedded subtitles from the file and draw them in HTML.
+  extractsEmbeddedSubtitles() {
+    return Platform.isWebOS() || Platform.getName() === "vega";
+  },
+
   isTizen() {
     return Platform.isTizen();
   },
 
   isVidaa() {
     return Platform.isVidaa();
+  },
+
+  getWebOsMajorVersion() {
+    return Platform.getWebOsMajorVersion();
   },
 
   isBrowser() {

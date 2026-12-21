@@ -1,7 +1,4 @@
-import {
-  findAutoSyncTimeline,
-  normalizeAutoSyncCues
-} from "./subtitleAutoSyncEngine.js";
+import { findAutoSyncTimeline, normalizeAutoSyncCues } from "./subtitleAutoSyncEngine.js";
 import { validateAutoSyncLocalAlignment } from "./subtitleAutoSyncProgressive.js";
 
 const DEFAULT_MIN_SPEECH_MS = 180;
@@ -28,11 +25,7 @@ export function speechActivityThreshold(frames = []) {
  */
 export function buildSpeechActivityTimeline(
   frames = [],
-  {
-    threshold = null,
-    minSpeechMs = DEFAULT_MIN_SPEECH_MS,
-    mergeGapMs = DEFAULT_MERGE_GAP_MS
-  } = {}
+  { threshold = null, minSpeechMs = DEFAULT_MIN_SPEECH_MS, mergeGapMs = DEFAULT_MERGE_GAP_MS } = {}
 ) {
   const points = (Array.isArray(frames) ? frames : [])
     .map((frame) => ({
@@ -42,7 +35,8 @@ export function buildSpeechActivityTimeline(
     .filter((frame) => Number.isFinite(frame.timeMs) && Number.isFinite(frame.rms))
     .sort((left, right) => left.timeMs - right.timeMs);
   if (points.length < 4) return { intervals: [], threshold: 0, durationMs: 0 };
-  const effectiveThreshold = threshold != null ? Number(threshold) : speechActivityThreshold(points);
+  const effectiveThreshold =
+    threshold != null ? Number(threshold) : speechActivityThreshold(points);
   const intervals = [];
   let activeStart = null;
   let activeLast = null;
@@ -58,7 +52,10 @@ export function buildSpeechActivityTimeline(
       if (quietStart == null) quietStart = point.timeMs;
       if (point.timeMs - quietStart >= mergeGapMs) {
         if (activeLast - activeStart >= minSpeechMs) {
-          intervals.push({ startTimeMs: Math.round(activeStart), endTimeMs: Math.max(Math.round(activeStart) + 1, Math.round(activeLast)) });
+          intervals.push({
+            startTimeMs: Math.round(activeStart),
+            endTimeMs: Math.max(Math.round(activeStart) + 1, Math.round(activeLast))
+          });
         }
         activeStart = null;
         activeLast = null;
@@ -115,16 +112,20 @@ export function alignSubtitleToAudioSpeech(targetCues = [], speechTimeline = {},
   if (target.length < 4) return null;
   const result = findAutoSyncTimeline(referenceCues, target);
   if (!result) return null;
-  const aligned = validateAutoSyncLocalAlignment(
-    referenceCues,
-    target,
-    { ...result, cues: result.cues.map((cue, index) => ({
-      ...cue,
-      originalStartTimeMs: cue.originalStartTimeMs ?? target[index]?.startTimeMs,
-      originalEndTimeMs: cue.originalEndTimeMs ?? target[index]?.endTimeMs
-    })) },
-    options
-  ) || result;
+  const aligned =
+    validateAutoSyncLocalAlignment(
+      referenceCues,
+      target,
+      {
+        ...result,
+        cues: result.cues.map((cue, index) => ({
+          ...cue,
+          originalStartTimeMs: cue.originalStartTimeMs ?? target[index]?.startTimeMs,
+          originalEndTimeMs: cue.originalEndTimeMs ?? target[index]?.endTimeMs
+        }))
+      },
+      options
+    ) || result;
   const confidence = Number(aligned.confidence ?? aligned.activityScore ?? 0);
   const coverage = Number(aligned.targetCoverage ?? 0);
   return {
@@ -154,6 +155,47 @@ export function createVideoAudioSpeechSampler(
   getVideo,
   { fftSize = 1024, sampleIntervalMs = DEFAULT_FRAME_INTERVAL_MS } = {}
 ) {
+  if (globalThis.__NUVIO_PLATFORM__ === "vega") {
+    let source = null;
+    let levels = [];
+    return {
+      isAvailable: () => Boolean(getVideo?.()?.canMeasureAudio?.()),
+      start() {
+        const video = getVideo?.();
+        if (!video?.canMeasureAudio?.()) return false;
+        source = video;
+        video.setAudioLevelListener((batch) => {
+          for (const frame of batch) {
+            const last = levels[levels.length - 1];
+            if (last && (frame.timeMs < last.timeMs || frame.timeMs - last.timeMs > 2000))
+              levels = [];
+            const previous = levels[levels.length - 1];
+            if (previous && frame.timeMs - previous.timeMs < sampleIntervalMs)
+              previous.rms = Math.max(previous.rms, frame.rms);
+            else levels.push({ ...frame });
+          }
+          if (levels.length > 36000) levels = levels.slice(-30000);
+        });
+        return true;
+      },
+      stop() {
+        source?.setAudioLevelListener(null);
+        source = null;
+      },
+      reset() {
+        levels = [];
+      },
+      frames() {
+        return levels.slice();
+      },
+      timeline() {
+        return buildSpeechActivityTimeline(levels);
+      },
+      hasUsableTimeline() {
+        return isUsableSpeechTimeline(this.timeline());
+      }
+    };
+  }
   let audioContext = null;
   let analyser = null;
   let sourceNode = null;
@@ -238,9 +280,10 @@ export function createVideoAudioSpeechSampler(
           return false;
         }
         byteBuffer = new Uint8Array(analyser.fftSize);
-        floatBuffer = typeof analyser.getFloatTimeDomainData === "function"
-          ? new Float32Array(analyser.fftSize)
-          : null;
+        floatBuffer =
+          typeof analyser.getFloatTimeDomainData === "function"
+            ? new Float32Array(analyser.fftSize)
+            : null;
         boundVideo = video;
         if (audioContext.state === "suspended") void audioContext.resume?.().catch?.(() => {});
         timer = setInterval(sample, sampleIntervalMs);

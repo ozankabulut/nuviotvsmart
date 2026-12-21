@@ -255,7 +255,10 @@ export const localMediaTracksRepository = {
     }
 
     const requestPromise = (async () => {
-      if (Platform.isWebOS() && isWebOsCompanionServiceAvailable()) {
+      if (
+        (Platform.isWebOS() && isWebOsCompanionServiceAvailable()) ||
+        Platform.getName() === "vega"
+      ) {
         try {
           const lunaTracks = await requestTracksViaLunaWithRetry(targetUrl, filename);
           tracksCache.set(targetUrl, {
