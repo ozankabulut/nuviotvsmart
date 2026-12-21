@@ -2,6 +2,10 @@ import { requestAppExit } from "../../navigation/appExit.js";
 import * as internals from "./homeScreenContext.js";
 import { registerHomeDomNodes } from "./homeDomUpdate.js";
 
+function scaleUiPx(value) {
+  return Number(value) * (Number(globalThis.__NUVIO_WEBOS_UI_PLANE__?.scale) || 1);
+}
+
 export function createHomeScreenMethods28() {
   const {
     Router,
@@ -139,7 +143,7 @@ export function createHomeScreenMethods28() {
       }
       if ((keyCode === 37 || keyCode === 39) && this.layoutMode === "modern") {
         const current = this.getCurrentFocusedNode();
-        if (this.shouldUseImmediateHorizontalScrollForNode(current)) {
+        if (this.isConstrainedContinueWatchingCard(current)) {
           this.scheduleModernHeroUpdate(current);
           this.scheduleFocusedPosterFlow(current);
         }
@@ -311,7 +315,7 @@ export function createHomeScreenMethods28() {
               return;
             }
             const firstCard = track.querySelector(".home-continue-card:not(.home-continue-card-loading)");
-            const stride = Math.max(1, Number(firstCard?.offsetWidth || 0) + 24);
+            const stride = Math.max(1, Number(firstCard?.offsetWidth || 0) + scaleUiPx(24));
             const distanceFromEnd = Number(track.scrollWidth || 0) - (Number(track.scrollLeft || 0) + Number(track.clientWidth || 0));
             if (distanceFromEnd <= stride * CW_RENDER_LOAD_AHEAD_ITEMS) {
               this.appendContinueWatchingBatch();

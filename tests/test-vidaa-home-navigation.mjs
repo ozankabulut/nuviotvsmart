@@ -338,10 +338,12 @@ for (const name of ["tizen", "webos", "browser"]) {
   home._mainVertRaf = null;
   home._trackHorizRaf = null;
   home.ensureTrackHorizontalVisibility({ isConnected: true }, "right");
-  assert.equal(track.scrollLeft, 300, `${name} retains constrained instant scroll`);
-  assert.equal(frames.size, 0);
+  assert.equal(frames.size, 1, `${name} schedules horizontal scroll frame`);
+  frame(now + 16);
+  assert.equal(calls.length, 1, `${name} animates constrained horizontal scroll through spring`);
+  assert.deepEqual(calls[0], [track, "x", 300]);
   home.animateScroll(track, "x", 600, 150, { mode: "spring" });
-  assert.equal(calls.length, 1, `${name} retains its spring entry point`);
+  assert.equal(calls.length, 2, `${name} retains its spring entry point`);
 }
 platform("vidaa");
 assert.equal(

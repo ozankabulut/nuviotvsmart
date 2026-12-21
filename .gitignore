@@ -69,7 +69,6 @@ scripts/commit-build-poller.mjs
 store-assets/
 .claude/
 .DS_Store
-
 # Python cache
 __pycache__/
 *.pyc

@@ -238,9 +238,10 @@ export function createHomeScreenMethods03() {
       return getTvRuntimePerformanceProfile().platform === "vidaa";
     },
     shouldUseImmediateFocusScroll() {
-      // Camera moves snap only on constrained runtimes. Every Samsung set
-      // carries legacy-tizen as a layout fallback, so that class must not
-      // decide motion: a 2022+ Tizen tweens like webOS and Android TV (#1250).
+      // Constrained runtimes use the bounded focus tween instead of the full
+      // spring on both axes (#2089, #2271). Every Samsung set carries
+      // legacy-tizen as a layout fallback, so that class must not decide
+      // motion: a 2022+ Tizen springs like webOS and Android TV (#1250).
       return this.isPerformanceConstrained();
     },
     hasCollectionHomeRows() {
@@ -316,12 +317,12 @@ export function createHomeScreenMethods03() {
       }
       return baseline + 40;
     },
-    shouldUseImmediateHorizontalScrollForNode(node) {
+    isConstrainedContinueWatchingCard(node) {
       return Boolean(node?.matches?.(".home-continue-card.focusable") && this.isPerformanceConstrained());
     },
     shouldDeferContinueWatchingFocusEffects(node, direction = null, inputMeta = null) {
       void inputMeta;
-      return Boolean((direction === "left" || direction === "right") && this.shouldUseImmediateHorizontalScrollForNode(node));
+      return Boolean((direction === "left" || direction === "right") && this.isConstrainedContinueWatchingCard(node));
     },
     scheduleDeferredContinueWatchingFocusEffects(node) {
       if (this.deferredContinueWatchingFocusTimer) {
