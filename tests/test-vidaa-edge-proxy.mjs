@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import worker from "../tools/vidaa-playback-proxy/worker.mjs";
 import { rewriteHlsPlaylist, validateTargetUrl } from "../tools/vidaa-playback-proxy/proxyCore.mjs";
 import {
@@ -224,6 +225,19 @@ for (const bad of [
   );
   assert.equal(segRes.status, 404);
   assert.match(segRes.headers.get("X-Robots-Tag") || "", /noindex/);
+}
+
+// 7. VIDAA prefers native-hls for edge /hls manifests so RecTV segments bypass duplicate CORS headers without /seg.
+{
+  const playSource = await readFile(
+    new URL("../js/core/player/playerControllerMethods-18-play.js", import.meta.url),
+    "utf8"
+  );
+  assert.match(
+    playSource,
+    /Platform\.isVidaa\(\)\s*&&\s*this\.canPlayNatively\("application\/vnd\.apple\.mpegurl"\)\)[\s\S]*?preferredEngine\s*=\s*"native-hls";/,
+    "VIDAA must prefer native-hls over hls.js for edge /hls manifests"
+  );
 }
 
 console.log("test-vidaa-edge-proxy passed");
