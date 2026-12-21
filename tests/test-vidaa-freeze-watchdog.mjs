@@ -9,7 +9,7 @@ globalThis.fetch = () => {
 };
 
 const [
-  { createVidaaFreezeWatchdogState, evaluateVidaaFreezeWatchdog, recordVidaaRebufferSample },
+  { createVidaaFreezeWatchdogState, evaluateVidaaFreezeWatchdog },
   { PlayerController },
   { PlayerScreen },
   { Platform }
@@ -157,88 +157,6 @@ Platform.current = null;
     assert.equal(failovers.length, 1);
   } finally {
     Date.now = origNow;
-  }
-}
-
-// 7. recordVidaaRebufferSample ignores duplicates (<1.5s), expires old (>25s), and triggers on 2nd distinct stall.
-{
-  let result = recordVidaaRebufferSample([], { now: 10000 });
-  assert.equal(result.triggered, false);
-  assert.deepEqual(result.timestamps, [10000]);
-
-  // Duplicate burst within 1.5s does not count as a second stall.
-  result = recordVidaaRebufferSample(result.timestamps, { now: 10800 });
-  assert.equal(result.triggered, false);
-  assert.deepEqual(result.timestamps, [10000]);
-
-  // Old timestamp beyond 25s expires cleanly.
-  result = recordVidaaRebufferSample(result.timestamps, { now: 40000 });
-  assert.equal(result.triggered, false);
-  assert.deepEqual(result.timestamps, [40000]);
-
-  // Second distinct stall within 25s triggers fallback.
-  result = recordVidaaRebufferSample(result.timestamps, { now: 45500 });
-  assert.equal(result.triggered, true);
-  assert.deepEqual(result.timestamps, [40000, 45500]);
-}
-
-// 8. maybeUpgradeVidaaDirectStreamToEdgeProxy upgrades native-file direct stream once and never loops.
-{
-  const prevEnv = globalThis.__NUVIO_ENV__;
-  const prevEngine = PlayerController.playbackEngine;
-  const prevUrl = PlayerController.currentPlaybackUrl;
-  try {
-    globalThis.__NUVIO_ENV__ = {
-      VIDAA_PROXY_URL: "https://edge-fixture.invalid",
-      VIDAA_PROXY_TOKEN: "tok"
-    };
-    PlayerController.playbackEngine = "native-file";
-    PlayerController.currentPlaybackUrl = "https://cdn.example.test/anime.mp4";
-    const calls = [];
-    const toasts = [];
-    const ui = {
-      ...PlayerScreen,
-      activePlaybackUrl: "https://cdn.example.test/anime.mp4",
-      hasPresentedPlaybackFrame: true,
-      paused: false,
-      seeking: false,
-      pendingPlaybackRestore: null,
-      startupAudioGateActive: false,
-      vidaaEdgeSegFallbackUrls: new Set(),
-      vidaaRebufferStallTimestamps: [],
-      getStreamCandidateByUrl: () => ({ url: "https://cdn.example.test/anime.mp4" }),
-      getCurrentStreamCandidate: () => ({ url: "https://cdn.example.test/anime.mp4" }),
-      showAspectToast(msg) {
-        toasts.push(msg);
-      },
-      playStreamByUrl(url, opts) {
-        calls.push({ url, opts });
-        return Promise.resolve();
-      }
-    };
-
-    assert.equal(ui.noteVidaaDirectRebufferStall(10000), false);
-    assert.equal(calls.length, 0);
-    assert.equal(ui.noteVidaaDirectRebufferStall(15500), true);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].opts.forceEdgeSegProxy, true);
-    assert.equal(calls[0].opts.preservePlaybackState, true);
-    assert.equal(toasts.length, 1);
-
-    // Must not upgrade the same URL a second time.
-    assert.equal(ui.maybeUpgradeVidaaDirectStreamToEdgeProxy("watchdog"), false);
-    assert.equal(calls.length, 1);
-
-    // Must never upgrade an already-proxied URL.
-    ui.activePlaybackUrl =
-      "https://edge-fixture.invalid/seg?t=tok&u=https://cdn.example.test/other.mp4";
-    PlayerController.currentPlaybackUrl = ui.activePlaybackUrl;
-    assert.equal(ui.maybeUpgradeVidaaDirectStreamToEdgeProxy("watchdog"), false);
-    assert.equal(calls.length, 1);
-  } finally {
-    globalThis.__NUVIO_ENV__ = prevEnv;
-    PlayerController.playbackEngine = prevEngine;
-    PlayerController.currentPlaybackUrl = prevUrl;
   }
 }
 

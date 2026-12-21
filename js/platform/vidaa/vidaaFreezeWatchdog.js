@@ -6,31 +6,6 @@ export const VIDAA_FREEZE_NUDGE_MS = 12000;
 export const VIDAA_FREEZE_NUDGE_COOLDOWN_MS = 30000;
 export const VIDAA_FREEZE_RESTART_MS = 26000;
 export const VIDAA_FREEZE_MIN_PROGRESS_SECONDS = 0.05;
-export const VIDAA_REBUFFER_FALLBACK_WINDOW_MS = 25000;
-export const VIDAA_REBUFFER_FALLBACK_THRESHOLD = 2;
-export const VIDAA_REBUFFER_FALLBACK_MIN_GAP_MS = 1500;
-
-export function recordVidaaRebufferSample(
-  timestamps = [],
-  {
-    now = Date.now(),
-    windowMs = VIDAA_REBUFFER_FALLBACK_WINDOW_MS,
-    threshold = VIDAA_REBUFFER_FALLBACK_THRESHOLD,
-    minGapMs = VIDAA_REBUFFER_FALLBACK_MIN_GAP_MS
-  } = {}
-) {
-  const valid = Array.isArray(timestamps)
-    ? timestamps.filter((ts) => Number.isFinite(ts) && ts <= now && now - ts <= windowMs)
-    : [];
-  const last = valid.length ? valid[valid.length - 1] : null;
-  if (last === null || now - last >= minGapMs) {
-    valid.push(now);
-  }
-  return {
-    timestamps: valid,
-    triggered: valid.length >= threshold
-  };
-}
 
 export function createVidaaFreezeWatchdogState() {
   return {

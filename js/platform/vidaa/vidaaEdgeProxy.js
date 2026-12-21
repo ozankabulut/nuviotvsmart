@@ -10,15 +10,6 @@ function isMediaContentType(contentType = "") {
   return /^(?:video|audio)\//.test(ct) || ct.includes("mpegurl") || ct.includes("dash+xml");
 }
 
-function isKnownDashEndpoint(rawUrl = "", sourceType = "") {
-  if (/dash\+xml/i.test(String(sourceType || ""))) return true;
-  try {
-    return new URL(rawUrl).pathname.toLowerCase().endsWith(".mpd");
-  } catch {
-    return /\.mpd(?:$|\?)/i.test(String(rawUrl || ""));
-  }
-}
-
 function isKnownHlsEndpoint(rawUrl = "", sourceType = "") {
   if (/mpegurl/i.test(String(sourceType || ""))) return true;
   try {
@@ -46,15 +37,6 @@ export function getVidaaEdgeProxyConfig() {
 export function isVidaaEdgeProxyConfigured() {
   const { baseUrl, token } = getVidaaEdgeProxyConfig();
   return Boolean(baseUrl && token);
-}
-
-export function isVidaaEdgeProxyUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
-  if (!rawUrl || !proxyBaseUrl) return false;
-  try {
-    return new URL(String(rawUrl)).origin === new URL(String(proxyBaseUrl)).origin;
-  } catch {
-    return false;
-  }
 }
 
 export function isProxyableHttpUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
@@ -96,12 +78,7 @@ export function encodeHeadersBase64Url(headers = {}) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function buildVidaaEdgeUrl(
-  endpoint,
-  targetUrl,
-  headers = {},
-  { proxySegments = false } = {}
-) {
+export function buildVidaaEdgeUrl(endpoint, targetUrl, headers = {}) {
   const { baseUrl, token } = getVidaaEdgeProxyConfig();
   if (!baseUrl || !token || !targetUrl) return "";
   const url = new URL(endpoint, `${baseUrl}/`);
@@ -111,25 +88,7 @@ export function buildVidaaEdgeUrl(
   if (encodedHeaders) {
     url.searchParams.set("h", encodedHeaders);
   }
-  if (endpoint === "/hls" && proxySegments) {
-    url.searchParams.set("seg", "1");
-  }
   return url.toString();
-}
-
-export function upgradeVidaaHlsProxyToSegmentMode(rawUrl) {
-  const { baseUrl } = getVidaaEdgeProxyConfig();
-  if (!baseUrl || !rawUrl) return null;
-  try {
-    const parsed = new URL(rawUrl);
-    const proxyOrigin = new URL(baseUrl).origin;
-    if (parsed.origin !== proxyOrigin || parsed.pathname !== "/hls") return null;
-    if (parsed.searchParams.get("seg") === "1") return null;
-    parsed.searchParams.set("seg", "1");
-    return parsed.toString();
-  } catch {
-    return null;
-  }
 }
 
 export async function resolveVidaaEdgePlayback(
@@ -138,8 +97,6 @@ export async function resolveVidaaEdgePlayback(
     requestHeaders = {},
     sourceType = "",
     restrictedHeaders = false,
-    notWebReady = false,
-    forceStreamProxy = false,
     timeoutMs = DEFAULT_RESOLVE_TIMEOUT_MS,
     fetchImpl = globalThis.fetch
   } = {}
@@ -152,17 +109,16 @@ export async function resolveVidaaEdgePlayback(
     return null;
   }
 
-  // Known HLS endpoints with browser-restricted headers (e.g. RecTV /rtv with
-  // User-Agent + Referer) skip /resolve to avoid a second cold playlist scan
-  // and enable segment proxying immediately so segments carry required headers
-  // and clean single-value CORS.
+  // Known HLS endpoints with browser-restricted headers (e.g. RecTV /rtv)
+  // skip /resolve to avoid a second cold playlist scan and rewrite manifests
+  // only (segments stay direct on CDN; zero video bytes pass through Worker).
   if (restrictedHeaders && isKnownHlsEndpoint(rawUrl, sourceType)) {
     return {
-      url: buildVidaaEdgeUrl("/hls", rawUrl, requestHeaders, { proxySegments: true }),
+      url: buildVidaaEdgeUrl("/hls", rawUrl, requestHeaders),
       resolvedUrl: rawUrl,
       sourceType: "application/vnd.apple.mpegurl",
       preferEngine: "hls.js",
-      mode: "hls-manifest-segments",
+      mode: "hls-manifest",
       redirected: false
     };
   }
@@ -195,33 +151,14 @@ export async function resolveVidaaEdgePlayback(
       /mpegurl/i.test(String(sourceType || "")) ||
       /\.m3u8(?:$|\?)/i.test(finalUrl);
     const redirected = Boolean(data?.redirected) && finalUrl !== rawUrl;
-    const hasHeaders = Object.keys(requestHeaders || {}).length > 0;
 
     if (isHls) {
-      const needsSegmentProxy = Boolean(restrictedHeaders) || data?.directOk === false;
       return {
-        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders, {
-          proxySegments: needsSegmentProxy
-        }),
+        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders),
         resolvedUrl: finalUrl,
         sourceType: "application/vnd.apple.mpegurl",
         preferEngine: "hls.js",
-        mode: needsSegmentProxy ? "hls-manifest-segments" : "hls-manifest",
-        redirected
-      };
-    }
-
-    if (
-      !isKnownDashEndpoint(finalUrl, safeMediaType || sourceType) &&
-      (Boolean(forceStreamProxy) ||
-        (data?.directOk === false && (restrictedHeaders || notWebReady || hasHeaders)))
-    ) {
-      return {
-        url: buildVidaaEdgeUrl("/seg", finalUrl, requestHeaders),
-        resolvedUrl: finalUrl,
-        sourceType: safeMediaType || sourceType,
-        preferEngine: null,
-        mode: forceStreamProxy ? "stream-proxy-fallback" : "stream-headers",
+        mode: "hls-manifest",
         redirected
       };
     }

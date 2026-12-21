@@ -128,8 +128,6 @@ export default {
         );
         const status = response.status;
         const contentType = response.headers.get("content-type") || "";
-        const cacheControl = response.headers.get("cache-control") || "";
-        const noStore = /\bno-store\b/i.test(cacheControl);
         let isHls = isLikelyHlsUrlOrType(finalUrl, contentType);
         if (
           !isHls &&
@@ -172,8 +170,7 @@ export default {
             contentType,
             isHls,
             directOk,
-            redirected,
-            noStore
+            redirected
           }),
           {
             status: 200,
@@ -187,7 +184,6 @@ export default {
       }
 
       if (reqUrl.pathname === "/hls") {
-        const proxySegments = reqUrl.searchParams.get("seg") === "1";
         const { response, finalUrl } = await fetchFollowingSafeRedirects(
           targetUrl,
           forwardedHeaders
@@ -205,7 +201,7 @@ export default {
           proxyOrigin: reqUrl.origin,
           token: providedToken,
           encodedHeaders,
-          proxySegments
+          proxySegments: false
         });
         return new Response(rewritten, {
           status: 200,
@@ -254,42 +250,6 @@ export default {
             "Content-Type": response.headers.get("content-type") || "text/plain; charset=utf-8",
             "Cache-Control": "private, max-age=300"
           }
-        });
-      }
-
-      if (reqUrl.pathname === "/seg") {
-        const segHeaders = { ...forwardedHeaders };
-        const incomingRange = request.headers.get("Range");
-        if (incomingRange) {
-          segHeaders.Range = incomingRange;
-        }
-        const { response } = await fetchFollowingSafeRedirects(targetUrl, segHeaders);
-        const outHeaders = new Headers(cors);
-        for (const h of [
-          "content-type",
-          "content-length",
-          "content-range",
-          "accept-ranges",
-          "etag"
-        ]) {
-          const val = response.headers.get(h);
-          if (val) outHeaders.set(h, val);
-        }
-        const isSuccessMedia = response.status >= 200 && response.status < 300;
-        outHeaders.set("Cache-Control", isSuccessMedia ? "private, max-age=3600" : "no-store");
-        if (response.status === 206 && !outHeaders.has("accept-ranges")) {
-          outHeaders.set("Accept-Ranges", "bytes");
-        }
-        if (request.method === "HEAD") {
-          await response.body?.cancel?.();
-          return new Response(null, {
-            status: response.status,
-            headers: outHeaders
-          });
-        }
-        return new Response(response.body, {
-          status: response.status,
-          headers: outHeaders
         });
       }
 

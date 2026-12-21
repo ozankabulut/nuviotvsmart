@@ -25,7 +25,6 @@ export function createPlayerScreenMethods34() {
         preservePlaybackRecoveryState = false,
         preserveTizenAvPlayConnectionRetryState = false,
         forceEngine = null,
-        forceEdgeSegProxy = false,
         sourceCandidate: explicitSourceCandidate = null,
         mountToken = null
       } = {}
@@ -203,7 +202,6 @@ export function createPlayerScreenMethods34() {
         this.clearPlaybackStallGuard();
         this.resetVidaaAudioCheckForNewPlayback?.();
         this.resetVidaaFreezeWatchdog?.();
-        this.vidaaRebufferStallTimestamps = [];
         this.clearSubtitleCueStyleBindings();
         this.clearEmbeddedSubtitleCueRefreshTimers();
         if (resetSilentAudioState) {
@@ -266,7 +264,6 @@ export function createPlayerScreenMethods34() {
         }
         if (previousPlaybackUrl !== streamUrl) {
           this.hasRetriedCurrentStreamAfter416 = false;
-          this.vidaaRebufferStallTimestamps = [];
           this.resetLivePlaybackState?.();
           this.skipIntervals = [];
           this.activeSkipInterval = null;
@@ -306,8 +303,7 @@ export function createPlayerScreenMethods34() {
           ...this.buildPlaybackContext(sourceCandidate),
           forceEngine,
           preserveTrackSelections: preserveWebOsTrackSelections,
-          forceLocalProxy: this.tizenLocalProxyRequiredUrl === normalizedStreamUrl,
-          forceEdgeSegProxy: Boolean(forceEdgeSegProxy || this.vidaaEdgeSegFallbackUrls?.has?.(normalizedStreamUrl))
+          forceLocalProxy: this.tizenLocalProxyRequiredUrl === normalizedStreamUrl
         };
         LastPlaybackStore.remember({
           url: /^https?:\/\//i.test(normalizedStreamUrl) ? normalizedStreamUrl : String(nextEngineFsState?.playbackUrl || ""),

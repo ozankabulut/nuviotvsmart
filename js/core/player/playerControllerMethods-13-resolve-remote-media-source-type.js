@@ -2,7 +2,6 @@ import { createStreamRedirectReporter } from "./streamRedirect.js";
 import { applyAdaptiveRequestHeaders } from "./adaptiveRequestHeaders.js";
 import { createClearKeyPlaylistLoader } from "./clearKeyEme.js";
 import { stripAudioAdaptationSets } from "./dashVideoOnlyManifest.js";
-import { upgradeVidaaHlsProxyToSegmentMode } from "../../platform/vidaa/vidaaEdgeProxy.js";
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerController.js";
 
@@ -195,23 +194,6 @@ export function createPlayerControllerMethods13() {
         this.captureHlsErrorDiagnostic(data);
         const responseCode = Number(data?.response?.code || data?.networkDetails?.status || 0);
         if (!data?.fatal) {
-          if (
-            !Platform.isTizen() &&
-            !Platform.isWebOS() &&
-            data.type === Hls.ErrorTypes.NETWORK_ERROR &&
-            (responseCode === 0 || responseCode === 403)
-          ) {
-            const segProxyUrl = upgradeVidaaHlsProxyToSegmentMode(url);
-            if (segProxyUrl) {
-              console.warn("Edge HLS direct segment fetch blocked; switching to segment proxy", {
-                responseCode,
-                details: data.details
-              });
-              this.currentPlaybackUrl = segProxyUrl;
-              this.playWithHlsJs(segProxyUrl, requestHeaders, playToken);
-              return;
-            }
-          }
           // hls.js keeps retrying a 416 fragment for about a minute before
           // declaring it fatal, which is past the startup watchdog. The player
           // already recovers a 416 by replaying the source from the start (and,
@@ -240,19 +222,6 @@ export function createPlayerControllerMethods13() {
           return;
         }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          if (
-            !Platform.isTizen() &&
-            !Platform.isWebOS() &&
-            (responseCode === 0 || responseCode === 403 || networkRecoveryAttempts >= HLS_MAX_NETWORK_RECOVERY_ATTEMPTS)
-          ) {
-            const segProxyUrl = upgradeVidaaHlsProxyToSegmentMode(url);
-            if (segProxyUrl) {
-              console.warn("VIDAA HLS direct segment fetch failed; retrying with segment proxy", { responseCode });
-              this.currentPlaybackUrl = segProxyUrl;
-              this.playWithHlsJs(segProxyUrl, requestHeaders, playToken);
-              return;
-            }
-          }
           // Keep terminal playlist HTTP statuses aligned with Android TV; a 404
           // points to a missing bridge-generated playlist, not a recoverable load.
           if (responseCode === 416 || isTerminalHlsHttpStatus(responseCode)) {

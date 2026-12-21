@@ -148,13 +148,12 @@ export function buildProxyEndpointUrl(
   proxyOrigin,
   endpoint,
   targetUrl,
-  { token = "", encodedHeaders = "", proxySegments = false } = {}
+  { token = "", encodedHeaders = "" } = {}
 ) {
   const url = new URL(endpoint, proxyOrigin);
   if (token) url.searchParams.set("t", token);
   url.searchParams.set("u", targetUrl);
   if (encodedHeaders) url.searchParams.set("h", encodedHeaders);
-  if (endpoint === "/hls" && proxySegments) url.searchParams.set("seg", "1");
   return url.toString();
 }
 
@@ -168,14 +167,13 @@ function resolveAbsoluteUri(uri, baseUrl) {
 
 /**
  * Rewrites an HLS playlist (.m3u8) so nested playlists route through /hls,
- * encryption keys route through /key, and media segments either go direct to
- * the CDN (proxySegments=false, zero Worker media bandwidth) or route through
- * /seg (proxySegments=true, fallback for Referer/CORS-locked CDNs).
+ * encryption keys route through /key, and media segments / init maps always
+ * point directly to the CDN (zero Worker media bandwidth).
  */
 export function rewriteHlsPlaylist(
   playlistText,
   baseUrl,
-  { proxyOrigin, token = "", encodedHeaders = "", proxySegments = false } = {}
+  { proxyOrigin, token = "", encodedHeaders = "" } = {}
 ) {
   const lines = String(playlistText || "").split(/\r?\n/);
   let nextLineIsVariantPlaylist = false;
@@ -185,11 +183,10 @@ export function rewriteHlsPlaylist(
       const abs = resolveAbsoluteUri(rawUri, baseUrl);
       const safe = validateTargetUrl(abs);
       if (!safe) return `URI="${abs}"`;
-      if (!alwaysProxy && !proxySegments) return `URI="${safe}"`;
+      if (!alwaysProxy) return `URI="${safe}"`;
       const proxied = buildProxyEndpointUrl(proxyOrigin, endpointForAttr, safe, {
         token,
-        encodedHeaders,
-        proxySegments
+        encodedHeaders
       });
       return `URI="${proxied}"`;
     });
@@ -210,7 +207,7 @@ export function rewriteHlsPlaylist(
           return rewriteUriAttr(line, "/key", true);
         }
         if (/^#EXT-X-MAP:/i.test(trimmed)) {
-          return rewriteUriAttr(line, "/seg", false);
+          return rewriteUriAttr(line, "/hls", false);
         }
         return line;
       }
@@ -223,13 +220,6 @@ export function rewriteHlsPlaylist(
       if (!safe) return abs;
       if (isNestedPlaylist) {
         return buildProxyEndpointUrl(proxyOrigin, "/hls", safe, {
-          token,
-          encodedHeaders,
-          proxySegments
-        });
-      }
-      if (proxySegments) {
-        return buildProxyEndpointUrl(proxyOrigin, "/seg", safe, {
           token,
           encodedHeaders
         });
