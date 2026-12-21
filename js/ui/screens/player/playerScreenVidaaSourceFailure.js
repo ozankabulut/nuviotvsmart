@@ -6,8 +6,14 @@ import {
 } from "../../../platform/vidaa/vidaaAutoPlayFailover.js";
 import { timeRangesToArray } from "../../../platform/vidaa/vidaaBufferGap.js";
 import {
+  isProxyableHttpUrl,
+  isVidaaEdgeProxyConfigured,
+  isVidaaEdgeProxyUrl
+} from "../../../platform/vidaa/vidaaEdgeProxy.js";
+import {
   createVidaaFreezeWatchdogState,
-  evaluateVidaaFreezeWatchdog
+  evaluateVidaaFreezeWatchdog,
+  recordVidaaRebufferSample
 } from "../../../platform/vidaa/vidaaFreezeWatchdog.js";
 import { nextVidaaStallRestarts } from "../../../platform/vidaa/vidaaStallRestart.js";
 
@@ -155,9 +161,84 @@ export function createPlayerScreenVidaaSourceFailureMethods() {
       }
     },
 
+    maybeUpgradeVidaaDirectStreamToEdgeProxy(reason = "rebuffer-loop") {
+      if (!Environment.isVidaa() || !this.activePlaybackUrl || !this.hasPresentedPlaybackFrame) {
+        return false;
+      }
+      if (
+        this.paused ||
+        this.seeking ||
+        this.pendingPlaybackRestore ||
+        this.startupAudioGateActive
+      ) {
+        return false;
+      }
+      if (String(PlayerController.playbackEngine || "") !== "native-file") {
+        return false;
+      }
+      if (!isVidaaEdgeProxyConfigured() || !isProxyableHttpUrl(this.activePlaybackUrl)) {
+        return false;
+      }
+      if (
+        isVidaaEdgeProxyUrl(PlayerController.currentPlaybackUrl) ||
+        isVidaaEdgeProxyUrl(this.activePlaybackUrl)
+      ) {
+        return false;
+      }
+      if (!this.vidaaEdgeSegFallbackUrls) {
+        this.vidaaEdgeSegFallbackUrls = new Set();
+      }
+      const stalledPlaybackUrl = this.activePlaybackUrl;
+      if (this.vidaaEdgeSegFallbackUrls.has(stalledPlaybackUrl)) {
+        return false;
+      }
+      this.vidaaEdgeSegFallbackUrls.add(stalledPlaybackUrl);
+      this.vidaaRebufferStallTimestamps = [];
+      this.vidaaFreezeWatchdogState = createVidaaFreezeWatchdogState();
+      const sourceCandidate =
+        this.getStreamCandidateByUrl?.(stalledPlaybackUrl) || this.getCurrentStreamCandidate?.();
+      console.warn("VIDAA direct progressive stream stalling; switching to edge /seg proxy", {
+        reason,
+        url: stalledPlaybackUrl
+      });
+      this.showAspectToast?.("Proxy tamponu aktif edildi...", 3000);
+      void this.playStreamByUrl(stalledPlaybackUrl, {
+        preservePlaybackState: true,
+        resetSilentAudioState: false,
+        forceEdgeSegProxy: true,
+        sourceCandidate
+      });
+      return true;
+    },
+
+    noteVidaaDirectRebufferStall(now = Date.now()) {
+      if (!Environment.isVidaa() || !this.activePlaybackUrl || !this.hasPresentedPlaybackFrame) {
+        return false;
+      }
+      if (String(PlayerController.playbackEngine || "") !== "native-file") {
+        return false;
+      }
+      if (
+        !isVidaaEdgeProxyConfigured() ||
+        isVidaaEdgeProxyUrl(PlayerController.currentPlaybackUrl) ||
+        isVidaaEdgeProxyUrl(this.activePlaybackUrl)
+      ) {
+        return false;
+      }
+      const result = recordVidaaRebufferSample(this.vidaaRebufferStallTimestamps, { now });
+      this.vidaaRebufferStallTimestamps = result.timestamps;
+      if (result.triggered) {
+        return this.maybeUpgradeVidaaDirectStreamToEdgeProxy("rebuffer-loop");
+      }
+      return false;
+    },
+
     restartVidaaFrozenPlayback(reason = "stall") {
       if (!Environment.isVidaa() || !this.activePlaybackUrl) {
         return false;
+      }
+      if (this.maybeUpgradeVidaaDirectStreamToEdgeProxy?.(reason)) {
+        return true;
       }
       const now = Date.now();
       if (this.lastVidaaFreezeRestartAt && now - this.lastVidaaFreezeRestartAt < 5000) {

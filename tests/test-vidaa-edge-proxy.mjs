@@ -4,6 +4,7 @@ import { rewriteHlsPlaylist, validateTargetUrl } from "../tools/vidaa-playback-p
 import {
   buildVidaaEdgeUrl,
   isVidaaEdgeProxyConfigured,
+  isVidaaEdgeProxyUrl,
   resolveVidaaEdgePlayback,
   upgradeVidaaHlsProxyToSegmentMode
 } from "../js/platform/vidaa/vidaaEdgeProxy.js";
@@ -104,6 +105,8 @@ for (const bad of [
 
     globalThis.__NUVIO_ENV__ = { VIDAA_PROXY_URL: PROXY_ORIGIN, VIDAA_PROXY_TOKEN: TOKEN };
     assert.equal(isVidaaEdgeProxyConfigured(), true);
+    assert.equal(isVidaaEdgeProxyUrl(`${PROXY_ORIGIN}/seg?t=${TOKEN}&u=https://x`), true);
+    assert.equal(isVidaaEdgeProxyUrl("https://cdn.example.test/final.mp4"), false);
 
     // 302 redirect to direct MP4 -> plays resolved finalUrl directly (0 worker media bytes).
     const directRes = await resolveVidaaEdgePlayback("https://addon.example.test/redirect", {
@@ -215,8 +218,97 @@ for (const bad of [
       );
       assert.equal(blocked, null, `upstream ${blockedStatus} must fail open to direct playback`);
     }
+
+    // forceStreamProxy=true routes direct 206 MP4 through /seg as fallback, while still failing open on 403/427.
+    const forcedSeg = await resolveVidaaEdgePlayback("https://cdn.example.test/slow.mp4", {
+      forceStreamProxy: true,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://cdn.example.test/slow.mp4",
+          status: 206,
+          contentType: "video/mp4",
+          isHls: false,
+          directOk: true,
+          redirected: false,
+          noStore: true
+        })
+      })
+    });
+    assert.equal(forcedSeg.mode, "stream-proxy-fallback");
+    assert.match(forcedSeg.url, /^https:\/\/edge-fixture\.invalid\/seg\?/);
+
+    const forcedBlocked = await resolveVidaaEdgePlayback("https://cdn.example.test/blocked.mp4", {
+      forceStreamProxy: true,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://cdn.example.test/blocked.mp4",
+          status: 403,
+          contentType: "text/html; charset=utf-8",
+          isHls: false,
+          directOk: false,
+          redirected: false
+        })
+      })
+    });
+    assert.equal(forcedBlocked, null, "forceStreamProxy must still fail open on 4xx");
   } finally {
     globalThis.__NUVIO_ENV__ = prevEnv;
+  }
+}
+
+// 6. Worker /seg sets private Cache-Control on 206/200 and preserves Accept-Ranges: bytes.
+{
+  const origFetch = globalThis.fetch;
+  try {
+    let cancelled = false;
+    globalThis.fetch = async () =>
+      new Response("0123456789", {
+        status: 206,
+        headers: {
+          "content-type": "video/mp4",
+          "content-range": "bytes 0-9/100",
+          "cache-control": "no-store"
+        }
+      });
+
+    const segRes = await worker.fetch(
+      new Request(
+        `${PROXY_ORIGIN}/seg?t=${TOKEN}&u=${encodeURIComponent("https://cdn.example.test/video.mp4")}`,
+        { headers: { Origin: ORIGIN, Range: "bytes=0-9" } }
+      ),
+      ENV
+    );
+    assert.equal(segRes.status, 206);
+    assert.equal(segRes.headers.get("Cache-Control"), "private, max-age=3600");
+    assert.equal(segRes.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(await segRes.text(), "0123456789");
+
+    globalThis.fetch = async () => ({
+      status: 206,
+      headers: new Headers({
+        "content-type": "video/mp4",
+        "content-range": "bytes 0-9/100"
+      }),
+      body: {
+        cancel: async () => {
+          cancelled = true;
+        }
+      }
+    });
+    const headRes = await worker.fetch(
+      new Request(
+        `${PROXY_ORIGIN}/seg?t=${TOKEN}&u=${encodeURIComponent("https://cdn.example.test/video.mp4")}`,
+        { method: "HEAD", headers: { Origin: ORIGIN, Range: "bytes=0-9" } }
+      ),
+      ENV
+    );
+    assert.equal(headRes.status, 206);
+    assert.equal(headRes.headers.get("Cache-Control"), "private, max-age=3600");
+    assert.equal(cancelled, true, "HEAD /seg must cancel upstream body");
+  } finally {
+    globalThis.fetch = origFetch;
   }
 }
 

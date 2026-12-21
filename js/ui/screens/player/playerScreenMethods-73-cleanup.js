@@ -104,6 +104,8 @@ export function createPlayerScreenMethods73() {
         this.clearVidaaRestoreRetryTimer?.();
         this.stopVidaaAudioCheck?.();
         this.resetVidaaFreezeWatchdog?.({ clearRestartCooldown: true });
+        this.vidaaEdgeSegFallbackUrls?.clear?.();
+        this.vidaaRebufferStallTimestamps = [];
         this.dismissPauseOverlay();
         this.clearSubtitleDelayOverlayTimer();
         this.subtitleDelayOverlayVisible = false;

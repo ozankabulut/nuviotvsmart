@@ -128,6 +128,8 @@ export default {
         );
         const status = response.status;
         const contentType = response.headers.get("content-type") || "";
+        const cacheControl = response.headers.get("cache-control") || "";
+        const noStore = /\bno-store\b/i.test(cacheControl);
         let isHls = isLikelyHlsUrlOrType(finalUrl, contentType);
         if (
           !isHls &&
@@ -170,7 +172,8 @@ export default {
             contentType,
             isHls,
             directOk,
-            redirected
+            redirected,
+            noStore
           }),
           {
             status: 200,
@@ -272,8 +275,19 @@ export default {
           const val = response.headers.get(h);
           if (val) outHeaders.set(h, val);
         }
-        outHeaders.set("Cache-Control", "no-store");
-        return new Response(request.method === "HEAD" ? null : response.body, {
+        const isSuccessMedia = response.status >= 200 && response.status < 300;
+        outHeaders.set("Cache-Control", isSuccessMedia ? "private, max-age=3600" : "no-store");
+        if (response.status === 206 && !outHeaders.has("accept-ranges")) {
+          outHeaders.set("Accept-Ranges", "bytes");
+        }
+        if (request.method === "HEAD") {
+          await response.body?.cancel?.();
+          return new Response(null, {
+            status: response.status,
+            headers: outHeaders
+          });
+        }
+        return new Response(response.body, {
           status: response.status,
           headers: outHeaders
         });

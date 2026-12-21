@@ -274,6 +274,10 @@ console.log("=== Running Nuvio TV VIDAA Platform Tests ===");
     "sw.js cache name must match the build id"
   );
   assert.ok(worker.includes(`./app.bundle.${buildId}.js`), "sw.js must precache hashed assets");
+  assert.ok(
+    worker.includes("[0-9a-f]{16}") && worker.includes("isImmutableAsset"),
+    "sw.js must serve content-hashed immutable assets cache-first"
+  );
   const entry = await fs.readFile(path.join(vidaaDistDir, "vidaa.html"), "utf8");
   assert.ok(
     entry.includes('window.__NUVIO_PLATFORM__ = "vidaa"'),

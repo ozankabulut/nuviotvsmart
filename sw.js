@@ -103,9 +103,33 @@ self.addEventListener("fetch", function (e) {
     });
   }
 
+  var pathname = "";
+  try {
+    pathname = new URL(req.url).pathname || "";
+  } catch (err) {
+    pathname = req.url;
+  }
+
+  var isDocumentRequest = req.mode === "navigate" || req.destination === "document";
+  var isImmutableAsset =
+    !isDocumentRequest &&
+    (/\.[0-9a-f]{16}\.(?:js|css)$/i.test(pathname) ||
+      /\/assets\/(?:libs|brand|fonts)\//i.test(pathname) ||
+      /\.(?:woff2?|ttf|otf|wasm)$/i.test(pathname));
+
+  if (isImmutableAsset) {
+    e.respondWith(
+      caches.open(CACHE_NAME).then(function (cache) {
+        return cache.match(normalizedRequest).then(function (cached) {
+          return cached || updateCacheFromNetwork();
+        });
+      })
+    );
+    return;
+  }
+
   var isAppShellRequest =
-    req.mode === "navigate" ||
-    req.destination === "document" ||
+    isDocumentRequest ||
     req.destination === "script" ||
     req.destination === "worker" ||
     req.destination === "style" ||
@@ -120,7 +144,7 @@ self.addEventListener("fetch", function (e) {
         return caches.open(CACHE_NAME).then(function (cache) {
           return cache.match(normalizedRequest).then(function (cached) {
             if (cached) return cached;
-            if (req.mode === "navigate" || req.destination === "document") {
+            if (isDocumentRequest) {
               return cache.match("./index.html");
             }
             throw error;

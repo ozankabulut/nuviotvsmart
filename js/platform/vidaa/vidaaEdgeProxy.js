@@ -48,6 +48,15 @@ export function isVidaaEdgeProxyConfigured() {
   return Boolean(baseUrl && token);
 }
 
+export function isVidaaEdgeProxyUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
+  if (!rawUrl || !proxyBaseUrl) return false;
+  try {
+    return new URL(String(rawUrl)).origin === new URL(String(proxyBaseUrl)).origin;
+  } catch {
+    return false;
+  }
+}
+
 export function isProxyableHttpUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
   const value = String(rawUrl || "").trim();
   if (!value) return false;
@@ -130,6 +139,7 @@ export async function resolveVidaaEdgePlayback(
     sourceType = "",
     restrictedHeaders = false,
     notWebReady = false,
+    forceStreamProxy = false,
     timeoutMs = DEFAULT_RESOLVE_TIMEOUT_MS,
     fetchImpl = globalThis.fetch
   } = {}
@@ -202,16 +212,16 @@ export async function resolveVidaaEdgePlayback(
     }
 
     if (
-      data?.directOk === false &&
       !isKnownDashEndpoint(finalUrl, safeMediaType || sourceType) &&
-      (restrictedHeaders || notWebReady || hasHeaders)
+      (Boolean(forceStreamProxy) ||
+        (data?.directOk === false && (restrictedHeaders || notWebReady || hasHeaders)))
     ) {
       return {
         url: buildVidaaEdgeUrl("/seg", finalUrl, requestHeaders),
         resolvedUrl: finalUrl,
         sourceType: safeMediaType || sourceType,
         preferEngine: null,
-        mode: "stream-headers",
+        mode: forceStreamProxy ? "stream-proxy-fallback" : "stream-headers",
         redirected
       };
     }

@@ -75,6 +75,7 @@ export function createPlayerControllerMethods18() {
         cloudSessionToken = null,
         preserveTrackSelections = false,
         forceLocalProxy = false,
+        forceEdgeSegProxy = false,
         notWebReady = false
       } = {}
     ) {
@@ -357,7 +358,8 @@ export function createPlayerControllerMethods18() {
             requestHeaders,
             sourceType,
             restrictedHeaders: playbackHeaderClassification.restrictedHeaderNames.length > 0,
-            notWebReady: Boolean(notWebReady)
+            notWebReady: Boolean(notWebReady),
+            forceStreamProxy: Boolean(forceEdgeSegProxy)
           });
           if (!this.isPlaybackRequestActive(playToken, requestedUrl)) {
             return;
