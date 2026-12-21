@@ -86,7 +86,12 @@ export function createPlayerScreenMethods30() {
       // A user pause during the loading overlay must survive the gate release;
       // otherwise the heartbeat's release tick starts the film again.
       PlayerController.setStartupAudioGate?.(false, { resume: resume && !this.paused });
-      if (this.loadingVisible === false && !this.isStartupErrorVisible?.() && !this.isExternalFrameMode?.()) {
+      if (
+        this.loadingVisible === false &&
+        !this.pendingPlaybackRestore &&
+        !this.isStartupErrorVisible?.() &&
+        !this.isExternalFrameMode?.()
+      ) {
         // The loading screen was already hidden (for example by a rebuffer
         // after the first frame), so no presentStartedPlayback tick will clear it.
         PlayerController.setStartupPresentationAudioMuted?.(false);

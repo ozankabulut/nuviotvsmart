@@ -151,6 +151,9 @@ export function createPlayerScreenMethods37() {
         if (Environment.isTizen() || Environment.isWebOS()) {
           return playbackEngine.endsWith("avplay") ? 60000 : 45000;
         }
+        if (Environment.isVidaa()) {
+          return 30000;
+        }
         return 18000;
       }
       if (Environment.isTizen()) {
@@ -162,6 +165,9 @@ export function createPlayerScreenMethods37() {
           return WEBOS_HLS_REBUFFER_STALL_TIMEOUT_MS;
         }
         return playbackEngine.endsWith("avplay") ? 16000 : 12000;
+      }
+      if (Environment.isVidaa()) {
+        return 20000;
       }
       return 9000;
     }

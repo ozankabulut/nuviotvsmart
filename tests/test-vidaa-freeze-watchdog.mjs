@@ -83,15 +83,24 @@ Platform.current = null;
   assert.equal(cooldownDecision.action, "none");
 }
 
-// 4. Frozen currentTime >= 20s without a recoverable buffer hole triggers stream restart.
+// 4. Frozen currentTime without a recoverable buffer hole nudges range at >= 12s (with cooldown)
+// and restarts the stream at >= 26s if still stuck.
 {
   const state = createVidaaFreezeWatchdogState();
   evaluateVidaaFreezeWatchdog(state, { now: 1000, currentSeconds: 1800 });
   assert.equal(
-    evaluateVidaaFreezeWatchdog(state, { now: 15000, currentSeconds: 1800 }).action,
+    evaluateVidaaFreezeWatchdog(state, { now: 12000, currentSeconds: 1800 }).action,
     "none"
   );
-  const restartDecision = evaluateVidaaFreezeWatchdog(state, { now: 22000, currentSeconds: 1800 });
+  const nudgeDecision = evaluateVidaaFreezeWatchdog(state, { now: 13500, currentSeconds: 1800 });
+  assert.equal(nudgeDecision.action, "nudge_range");
+  assert.ok(nudgeDecision.targetTime > 1800);
+  // Within cooldown window, nudge_range does not repeat.
+  assert.equal(
+    evaluateVidaaFreezeWatchdog(state, { now: 18000, currentSeconds: 1800 }).action,
+    "none"
+  );
+  const restartDecision = evaluateVidaaFreezeWatchdog(state, { now: 27500, currentSeconds: 1800 });
   assert.equal(restartDecision.action, "restart");
 }
 

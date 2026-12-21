@@ -144,9 +144,15 @@ export function createPlayerScreenMethods27() {
           if (this.paused || video.paused || video.ended || !this.activePlaybackUrl || !this.hasPresentedPlaybackFrame) {
             return;
           }
+          const currentTime = Number(video.currentTime || 0);
+          const ranges = timeRangesToArray(video.buffered);
+          const hasComfortableBuffer = ranges.some(([start, end]) => start <= currentTime + 0.5 && end - currentTime >= 3);
+          if (hasComfortableBuffer) {
+            return;
+          }
           if (!this.bufferingActive) {
             this.bufferingActive = true;
-            this.bufferingSpinnerBaselineSeconds = Number(video.currentTime || 0);
+            this.bufferingSpinnerBaselineSeconds = currentTime;
           }
           this.schedulePlaybackStallGuard?.();
         };

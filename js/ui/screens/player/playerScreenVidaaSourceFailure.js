@@ -226,6 +226,20 @@ export function createPlayerScreenVidaaSourceFailureMethods() {
           // Fall through to stall restart on next tick if seek fails.
         }
       }
+      if (decision.action === "nudge_range") {
+        console.warn("Progressive playback stalled on VIDAA; nudging range request", {
+          targetTime: decision.targetTime,
+          stalledMs: decision.stalledMs
+        });
+        try {
+          video.currentTime = decision.targetTime;
+          video.play?.();
+          this.markPlaybackProgress?.();
+          return true;
+        } catch (_) {
+          // Fall through to full restart if range nudge fails.
+        }
+      }
       if (decision.action === "restart") {
         return this.restartVidaaFrozenPlayback("watchdog");
       }

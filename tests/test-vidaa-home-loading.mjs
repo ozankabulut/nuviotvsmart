@@ -195,7 +195,11 @@ for (const direction of [39, 40]) {
     state.commits.map((hero) => hero.id),
     ["final"]
   );
-  assert.deepEqual(imageLoads, ["https://example.com/final.jpg"]);
+  assert.deepEqual(
+    imageLoads,
+    [],
+    "1.8.0 holds raw backdrop preload while metadata enrichment is pending"
+  );
 }
 
 // Idle input alone is insufficient while either camera axis is still moving.
@@ -346,7 +350,11 @@ for (const name of ["tizen", "webos", "browser"]) {
   state.scheduleModernHeroUpdate(state.focused);
   state.scheduleFocusedPosterFlow(state.focused);
   await advance(120);
-  assert.equal(imageLoads.length, 1, `${name} retains 120ms artwork preload`);
+  assert.equal(
+    imageLoads.length,
+    0,
+    `${name} holds raw artwork preload while enrichment is pending`
+  );
   assert.deepEqual(trailers, []);
   await advance(150);
   assert.deepEqual(trailers, [name], `${name} retains 150ms trailer prefetch`);
