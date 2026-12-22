@@ -241,6 +241,43 @@ for (const bad of [
       );
       assert.equal(blocked, null, `upstream ${blockedStatus} must fail open to direct playback`);
     }
+
+    // VIDAA_LAN_MODE routes all HLS through local /hls/index.m3u8 (hls.js) and progressive MP4 through /buf.
+    globalThis.__NUVIO_ENV__ = {
+      VIDAA_PROXY_URL: "http://192.168.1.4:8787",
+      VIDAA_PROXY_TOKEN: "lan-local",
+      VIDAA_LAN_MODE: true
+    };
+    const lanHls = await resolveVidaaEdgePlayback(
+      "https://tr-addon.vercel.app/rtv?u=https%3A%2F%2Fload.prectv63.lol%2Fa.m3u8",
+      {
+        requestHeaders: { Referer: "https://a.psrectv80.xyz/" },
+        restrictedHeaders: true,
+        fetchImpl: async () => {
+          throw new Error("LAN mode must skip /resolve for known HLS endpoints");
+        }
+      }
+    );
+    assert.equal(lanHls.preferEngine, "hls.js");
+    assert.equal(lanHls.mode, "hls-manifest");
+    assert.match(lanHls.url, /^http:\/\/192\.168\.1\.4:8787\/hls\/index\.m3u8\?/);
+
+    const lanMp4 = await resolveVidaaEdgePlayback("https://aloysia-4.cfd/file/video.mp4", {
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          finalUrl: "https://aloysia-4.cfd/file/video.mp4",
+          status: 206,
+          contentType: "video/mp4",
+          isHls: false,
+          directOk: true,
+          corsOk: true,
+          redirected: false
+        })
+      })
+    });
+    assert.equal(lanMp4.mode, "lan-buffer");
+    assert.match(lanMp4.url, /^http:\/\/192\.168\.1\.4:8787\/buf\?/);
   } finally {
     globalThis.__NUVIO_ENV__ = prevEnv;
   }

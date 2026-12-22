@@ -39,6 +39,10 @@ export function isVidaaEdgeProxyConfigured() {
   return Boolean(baseUrl && token);
 }
 
+export function isVidaaLanMode() {
+  return Boolean(globalThis.__NUVIO_ENV__?.VIDAA_LAN_MODE);
+}
+
 export function isVidaaEdgeProxyUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
   const value = String(rawUrl || "").trim();
   const base = String(proxyBaseUrl || "").trim();
@@ -120,15 +124,18 @@ export async function resolveVidaaEdgePlayback(
     return null;
   }
 
-  // Known HLS endpoints with browser-restricted headers (e.g. RecTV /rtv)
-  // skip /resolve to avoid a second cold playlist scan and rewrite manifests
-  // only (segments stay direct on CDN; zero video bytes pass through Worker).
-  if (restrictedHeaders && isKnownHlsEndpoint(rawUrl, sourceType)) {
+  const lanMode = isVidaaLanMode();
+
+  // Known HLS endpoints skip /resolve to avoid a second cold playlist scan.
+  // In LAN mode every known HLS stream routes through the local server so
+  // segments get clean CORS + prefetch; on Cloudflare Worker only restricted-header
+  // HLS streams route through /hls/index.m3u8 (segments stay direct on CDN).
+  if ((lanMode || restrictedHeaders) && isKnownHlsEndpoint(rawUrl, sourceType)) {
     return {
       url: buildVidaaEdgeUrl("/hls/index.m3u8", rawUrl, requestHeaders),
       resolvedUrl: rawUrl,
       sourceType: "application/vnd.apple.mpegurl",
-      preferEngine: "native-hls",
+      preferEngine: lanMode ? "hls.js" : "native-hls",
       mode: "hls-manifest",
       redirected: false
     };
@@ -164,6 +171,16 @@ export async function resolveVidaaEdgePlayback(
     const redirected = Boolean(data?.redirected) && finalUrl !== rawUrl;
 
     if (isHls) {
+      if (lanMode) {
+        return {
+          url: buildVidaaEdgeUrl("/hls/index.m3u8", finalUrl, requestHeaders),
+          resolvedUrl: finalUrl,
+          sourceType: "application/vnd.apple.mpegurl",
+          preferEngine: "hls.js",
+          mode: "hls-manifest",
+          redirected
+        };
+      }
       if (!restrictedHeaders && data?.corsOk === true) {
         return {
           url: finalUrl,
@@ -180,6 +197,17 @@ export async function resolveVidaaEdgePlayback(
         sourceType: "application/vnd.apple.mpegurl",
         preferEngine: restrictedHeaders ? "native-hls" : "hls.js",
         mode: "hls-manifest",
+        redirected
+      };
+    }
+
+    if (lanMode) {
+      return {
+        url: buildVidaaEdgeUrl("/buf", finalUrl, requestHeaders),
+        resolvedUrl: finalUrl,
+        sourceType: safeMediaType || sourceType,
+        preferEngine: null,
+        mode: "lan-buffer",
         redirected
       };
     }
