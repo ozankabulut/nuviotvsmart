@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import worker from "../tools/vidaa-playback-proxy/worker.mjs";
-import { rewriteHlsPlaylist, validateTargetUrl } from "../tools/vidaa-playback-proxy/proxyCore.mjs";
+import {
+  hasCleanCorsHeader,
+  rewriteHlsPlaylist,
+  validateTargetUrl
+} from "../tools/vidaa-playback-proxy/proxyCore.mjs";
 import {
   buildVidaaEdgeUrl,
   isVidaaEdgeProxyConfigured,
@@ -76,8 +80,8 @@ for (const bad of [
     encodedHeaders: "e30"
   });
   assert.match(directSegs, /\/key\?t=fixture-secret-token-123/);
-  assert.match(directSegs, /\/hls\?t=fixture-secret-token-123.*audio%2Ftr\.m3u8/);
-  assert.match(directSegs, /\/hls\?t=fixture-secret-token-123.*1080p%2Findex\.m3u8/);
+  assert.match(directSegs, /\/hls\/index\.m3u8\?t=fixture-secret-token-123.*audio%2Ftr\.m3u8/);
+  assert.match(directSegs, /\/hls\/index\.m3u8\?t=fixture-secret-token-123.*1080p%2Findex\.m3u8/);
   assert.ok(
     directSegs.includes("\nhttps://cdn.example.test/movies/seg001.ts"),
     "media segments must always stay direct"
@@ -144,11 +148,12 @@ for (const bad of [
       false,
       "known HLS endpoint with restricted headers must skip /resolve"
     );
-    assert.equal(rtvRes.preferEngine, "hls.js");
+    assert.equal(rtvRes.preferEngine, "native-hls");
     assert.equal(rtvRes.mode, "hls-manifest");
+    assert.match(rtvRes.url, /^https:\/\/edge-fixture\.invalid\/hls\/index\.m3u8\?/);
     assert.equal(new URL(rtvRes.url).searchParams.get("seg"), null);
 
-    // Plain HLS stream -> /hls manifest proxy without seg=1.
+    // Non-CORS HLS stream -> /hls/index.m3u8 manifest proxy without seg=1.
     const hlsRes = await resolveVidaaEdgePlayback("https://addon.example.test/live.m3u8", {
       fetchImpl: async () => ({
         ok: true,
@@ -158,14 +163,41 @@ for (const bad of [
           contentType: "application/vnd.apple.mpegurl",
           isHls: true,
           directOk: true,
+          corsOk: false,
           redirected: true
         })
       })
     });
     assert.equal(hlsRes.preferEngine, "hls.js");
     assert.equal(hlsRes.mode, "hls-manifest");
-    assert.match(hlsRes.url, /^https:\/\/edge-fixture\.invalid\/hls\?/);
+    assert.match(hlsRes.url, /^https:\/\/edge-fixture\.invalid\/hls\/index\.m3u8\?/);
     assert.equal(new URL(hlsRes.url).searchParams.get("seg"), null);
+
+    // CORS-clean HLS stream without restricted headers (e.g. Dizipal) bypasses Worker /hls completely.
+    const directHlsRes = await resolveVidaaEdgePlayback(
+      "https://tr-addon.vercel.app/hls?u=https%3A%2F%2Fstreamcorecdn.com%2Fplay.m3u8",
+      {
+        fetchImpl: async () => ({
+          ok: true,
+          json: async () => ({
+            finalUrl:
+              "https://tr-addon.vercel.app/hls?u=https%3A%2F%2Fstreamcorecdn.com%2Fplay.m3u8",
+            status: 200,
+            contentType: "application/vnd.apple.mpegurl",
+            isHls: true,
+            directOk: true,
+            corsOk: true,
+            redirected: false
+          })
+        })
+      }
+    );
+    assert.equal(directHlsRes.preferEngine, "hls.js");
+    assert.equal(directHlsRes.mode, "direct");
+    assert.equal(
+      directHlsRes.url,
+      "https://tr-addon.vercel.app/hls?u=https%3A%2F%2Fstreamcorecdn.com%2Fplay.m3u8"
+    );
 
     // Non-HLS MP4 must never route through /seg even when directOk=false.
     const headerStream = await resolveVidaaEdgePlayback("https://cdn.example.test/protected.mp4", {
@@ -214,8 +246,37 @@ for (const bad of [
   }
 }
 
-// 6. Worker /seg is disabled and always returns 404 even with valid token and origin.
+// 6. hasCleanCorsHeader rejects duplicate/empty values; Worker /seg stays 404 and accepts /hls/index.m3u8.
 {
+  assert.equal(hasCleanCorsHeader("*"), true);
+  assert.equal(hasCleanCorsHeader("*, *"), false);
+  assert.equal(hasCleanCorsHeader(""), false);
+  assert.equal(hasCleanCorsHeader(ORIGIN, ORIGIN), true);
+  assert.equal(hasCleanCorsHeader("https://other.invalid", ORIGIN), false);
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response("#EXTM3U\n#EXT-X-VERSION:3\nseg0.ts\n", {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.apple.mpegurl" }
+      });
+    for (const hlsPath of ["/hls", "/hls/index.m3u8"]) {
+      const hlsRes = await worker.fetch(
+        new Request(
+          `${PROXY_ORIGIN}${hlsPath}?t=${TOKEN}&u=${encodeURIComponent("https://cdn.example.test/master.m3u8")}`,
+          { headers: { Origin: ORIGIN } }
+        ),
+        ENV
+      );
+      assert.equal(hlsRes.status, 200, `${hlsPath} must return 200`);
+      const body = await hlsRes.text();
+      assert.ok(body.includes("https://cdn.example.test/seg0.ts"));
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
   const segRes = await worker.fetch(
     new Request(
       `${PROXY_ORIGIN}/seg?t=${TOKEN}&u=${encodeURIComponent("https://cdn.example.test/video.mp4")}`,
@@ -227,7 +288,7 @@ for (const bad of [
   assert.match(segRes.headers.get("X-Robots-Tag") || "", /noindex/);
 }
 
-// 7. VIDAA prefers native-hls for edge /hls manifests so RecTV segments bypass duplicate CORS headers without /seg.
+// 7. Player controller honors edgeResolution.preferEngine for both native-hls (RecTV) and hls.js (Dizipal).
 {
   const playSource = await readFile(
     new URL("../js/core/player/playerControllerMethods-18-play.js", import.meta.url),
@@ -235,8 +296,13 @@ for (const bad of [
   );
   assert.match(
     playSource,
-    /Platform\.isVidaa\(\)\s*&&\s*this\.canPlayNatively\("application\/vnd\.apple\.mpegurl"\)\)[\s\S]*?preferredEngine\s*=\s*"native-hls";/,
-    "VIDAA must prefer native-hls over hls.js for edge /hls manifests"
+    /edgeResolution\.preferEngine\s*===\s*"native-hls"[\s\S]*?Platform\.isVidaa\(\)\s*&&\s*this\.canPlayNatively\("application\/vnd\.apple\.mpegurl"\)\)[\s\S]*?preferredEngine\s*=\s*"native-hls";/,
+    "VIDAA must honor native-hls preference for restricted-header edge /hls manifests"
+  );
+  assert.match(
+    playSource,
+    /else\s+if\s*\(!forceEngine\s*&&\s*edgeResolution\.preferEngine\s*===\s*"hls\.js"\)/,
+    "VIDAA must honor hls.js preference for CORS-clean direct HLS streams"
   );
 }
 

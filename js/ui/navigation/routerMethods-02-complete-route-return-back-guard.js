@@ -226,7 +226,11 @@ export function createRouterMethods02() {
       try {
         if (this.current && this.current !== routeName) {
           this.captureCurrentRouteState();
-          this.routes[this.current].cleanup?.();
+          if (Platform.isVidaa?.() && this.current === "home" && routeName === "player") {
+            this.routes[this.current].cleanup?.({ discardPreservedDom: true });
+          } else {
+            this.routes[this.current].cleanup?.();
+          }
           if (!shouldSkipPush) {
             this.stack.push({
               route: this.current,
@@ -236,6 +240,9 @@ export function createRouterMethods02() {
         } else if (this.current === routeName) {
           this.captureCurrentRouteState();
           this.routes[this.current].cleanup?.();
+        }
+        if (Platform.isVidaa?.() && routeName === "player" && this.routes?.home?.homeDomPreserved) {
+          this.routes.home.cleanup?.({ discardPreservedDom: true });
         }
 
         // Android recreates Search when entering profile selection; keep only same-session snapshots.

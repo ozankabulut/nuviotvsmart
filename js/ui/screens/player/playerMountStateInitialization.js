@@ -296,7 +296,16 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.parentalGuideLineProgress = 0;
   this.skipIntervals = [];
   this.chapterSkipIntervalsLoaded = false;
+  this.chapterSkipIntervalsAttempts = 0;
   this.chapterSkipIntervalsRetryAt = 0;
+  if (
+    typeof this.vidaaDeferredStartupMetadataTimer === "number" ||
+    (this.vidaaDeferredStartupMetadataTimer && typeof this.vidaaDeferredStartupMetadataTimer !== "function")
+  ) {
+    clearTimeout(this.vidaaDeferredStartupMetadataTimer);
+  }
+  this.vidaaDeferredStartupMetadataTimer = null;
+  this.vidaaDeferredStartupMetadata = null;
   this.chapterProbeTimeouts = 0;
   this.chaptersRequestToken = 0;
   this.chaptersFetchInFlight = false;

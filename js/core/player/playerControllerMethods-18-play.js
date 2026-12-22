@@ -369,7 +369,7 @@ export function createPlayerControllerMethods18() {
               sourceType = edgeResolution.sourceType;
               this.currentPlaybackMediaSourceType = sourceType;
             }
-            if (!forceEngine && edgeResolution.preferEngine === "hls.js") {
+            if (!forceEngine && edgeResolution.preferEngine === "native-hls") {
               if (Platform.isVidaa() && this.canPlayNatively("application/vnd.apple.mpegurl")) {
                 // VIDAA's native <video> HLS pipeline ignores broken/duplicate
                 // CDN CORS headers (e.g. RecTV's duplicate ACAO: *) so segments
@@ -383,6 +383,14 @@ export function createPlayerControllerMethods18() {
                 if (this.canUseHlsJs()) {
                   preferredEngine = "hls.js";
                 }
+              }
+            } else if (!forceEngine && edgeResolution.preferEngine === "hls.js") {
+              await this.ensureAdaptiveLibrariesForSource(sourceType || "application/vnd.apple.mpegurl", "hls.js");
+              if (!this.isPlaybackRequestActive(playToken, playbackUrl)) {
+                return;
+              }
+              if (this.canUseHlsJs()) {
+                preferredEngine = "hls.js";
               }
             }
           }

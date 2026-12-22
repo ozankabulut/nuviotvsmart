@@ -1,5 +1,6 @@
 /* eslint-disable no-unused-vars */
 import * as internals from "./playerScreenContext.js";
+import { isVidaaEdgeProxyUrl } from "../../../platform/vidaa/vidaaEdgeProxy.js";
 
 export function createPlayerScreenMethods14() {
   const { PlayerController, Environment, uniqueNonEmptyValues } = internals;
@@ -33,6 +34,17 @@ export function createPlayerScreenMethods14() {
       // tracks. Fetching it again competes with the player on live providers
       // that allow a single connection, which is common for IPTV channels.
       if (PlayerController.hlsInstance || PlayerController.dashInstance) {
+        this.manifestLoading = false;
+        this.refreshTrackDialogs();
+        return;
+      }
+
+      if (
+        Environment.isVidaa() &&
+        String(PlayerController.playbackEngine || "") === "native-hls" &&
+        (isVidaaEdgeProxyUrl(runtimeUrl) || isVidaaEdgeProxyUrl(masterUrl))
+      ) {
+        clearManifestLoadAbortController();
         this.manifestLoading = false;
         this.refreshTrackDialogs();
         return;
@@ -226,6 +238,9 @@ export function createPlayerScreenMethods14() {
         return false;
       }
       const targetUrl = String(manifestUrl || this.activePlaybackUrl || "").trim();
+      if (Environment.isVidaa() && isVidaaEdgeProxyUrl(targetUrl)) {
+        return false;
+      }
       if (!targetUrl || !this.manifestSubtitleTracks.length) {
         return false;
       }

@@ -167,6 +167,7 @@ export function createPlayerScreenMethods30() {
       this.beginPlaybackEngineValidation();
       // VIDAA-only undecodable-audio check (methods-74); it gates on the platform itself.
       this.startVidaaAudioCheck?.();
+      this.vidaaDeferredStartupMetadata?.();
       this.warmBitmapSubtitleSharedResources();
       if (!this.startupTrackPreferenceReady) {
         // Some P2P / engineFs startups expose tracks before the first real frame

@@ -19,6 +19,14 @@ const ALLOWED_FORWARD_HEADERS = new Set([
   "accept-language"
 ]);
 
+export function hasCleanCorsHeader(headerValue = "", requestOrigin = "") {
+  const raw = String(headerValue || "").trim();
+  if (!raw || raw.includes(",")) return false;
+  if (raw === "*") return true;
+  const origin = String(requestOrigin || "").trim();
+  return Boolean(origin && raw === origin);
+}
+
 export function isAllowedOrigin(origin, allowedOrigins = DEFAULT_ALLOWED_ORIGINS) {
   if (!origin) return true; // Native <video> / non-CORS requests omit Origin (still require token).
   const normalized = String(origin).trim();
@@ -201,13 +209,13 @@ export function rewriteHlsPlaylist(
           return line;
         }
         if (/^#EXT-X-MEDIA:/i.test(trimmed) || /^#EXT-X-I-FRAME-STREAM-INF:/i.test(trimmed)) {
-          return rewriteUriAttr(line, "/hls", true);
+          return rewriteUriAttr(line, "/hls/index.m3u8", true);
         }
         if (/^#EXT-X-KEY:/i.test(trimmed) || /^#EXT-X-SESSION-KEY:/i.test(trimmed)) {
           return rewriteUriAttr(line, "/key", true);
         }
         if (/^#EXT-X-MAP:/i.test(trimmed)) {
-          return rewriteUriAttr(line, "/hls", false);
+          return rewriteUriAttr(line, "/hls/index.m3u8", false);
         }
         return line;
       }
@@ -219,7 +227,7 @@ export function rewriteHlsPlaylist(
 
       if (!safe) return abs;
       if (isNestedPlaylist) {
-        return buildProxyEndpointUrl(proxyOrigin, "/hls", safe, {
+        return buildProxyEndpointUrl(proxyOrigin, "/hls/index.m3u8", safe, {
           token,
           encodedHeaders
         });

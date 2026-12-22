@@ -8,9 +8,12 @@ import {
 } from "../../platform/webos/webosCompanionService.js";
 import { fetchVidaaMkvAudioTracks } from "../../platform/vidaa/vidaaMkvTracks.js";
 import {
+  getEmbeddedTrackContainerExtension,
   isEmbeddedTrackContainerSupported,
   isTerminalTrackDiscoveryResponse
 } from "./embeddedTrackSupport.js";
+
+const VIDAA_NON_MKV_EXTENSIONS = new Set(["mp4", "m4v", "mov", "m3u8", "m3u", "mpd"]);
 
 const LOCAL_MEDIA_SERVER_PORT_CANDIDATES = [2710, 2711, 2712, 2713, 2714];
 const REQUEST_TIMEOUT_MS = 4000;
@@ -347,6 +350,17 @@ export const localMediaTracksRepository = {
       }
 
       if (Platform.isVidaa()) {
+        const ext = getEmbeddedTrackContainerExtension(targetUrl, filename);
+        if (
+          VIDAA_NON_MKV_EXTENSIONS.has(ext) ||
+          /\/(?:hls|rtv|scx)(?:\/index\.m3u8)?(?:\?|$)/i.test(targetUrl)
+        ) {
+          tracksCache.set(targetUrl, {
+            tracks: [],
+            expiresAt: Date.now() + UNSUPPORTED_TRACK_CACHE_TTL_MS
+          });
+          return [];
+        }
         // No local media service on VIDAA: read the MKV header directly.
         let tracks = [];
         try {

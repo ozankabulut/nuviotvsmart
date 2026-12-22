@@ -102,6 +102,11 @@ export function createPlayerScreenMethods73() {
         });
         this.cancelSeekPreview({ commit: false });
         this.clearVidaaRestoreRetryTimer?.();
+        if (this.vidaaDeferredStartupMetadataTimer != null) {
+          clearTimeout(this.vidaaDeferredStartupMetadataTimer);
+          this.vidaaDeferredStartupMetadataTimer = null;
+        }
+        this.vidaaDeferredStartupMetadata = null;
         this.stopVidaaAudioCheck?.();
         this.resetVidaaFreezeWatchdog?.({ clearRestartCooldown: true });
         this.dismissPauseOverlay();

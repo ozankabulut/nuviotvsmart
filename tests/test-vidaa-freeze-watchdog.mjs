@@ -83,8 +83,7 @@ Platform.current = null;
   assert.equal(cooldownDecision.action, "none");
 }
 
-// 4. Frozen currentTime without a recoverable buffer hole nudges range at >= 12s (with cooldown)
-// and restarts the stream at >= 26s if still stuck.
+// 4. Frozen currentTime without a recoverable buffer hole does not nudge_range and restarts at >= 26s.
 {
   const state = createVidaaFreezeWatchdogState();
   evaluateVidaaFreezeWatchdog(state, { now: 1000, currentSeconds: 1800 });
@@ -92,10 +91,10 @@ Platform.current = null;
     evaluateVidaaFreezeWatchdog(state, { now: 12000, currentSeconds: 1800 }).action,
     "none"
   );
-  const nudgeDecision = evaluateVidaaFreezeWatchdog(state, { now: 13500, currentSeconds: 1800 });
-  assert.equal(nudgeDecision.action, "nudge_range");
-  assert.ok(nudgeDecision.targetTime > 1800);
-  // Within cooldown window, nudge_range does not repeat.
+  assert.equal(
+    evaluateVidaaFreezeWatchdog(state, { now: 13500, currentSeconds: 1800 }).action,
+    "none"
+  );
   assert.equal(
     evaluateVidaaFreezeWatchdog(state, { now: 18000, currentSeconds: 1800 }).action,
     "none"
@@ -104,12 +103,14 @@ Platform.current = null;
   assert.equal(restartDecision.action, "restart");
 }
 
-// 5. buildHlsConfig bounds memory on VIDAA to prevent ~30m OOM/buffer freezes.
+// 5. buildHlsConfig bounds memory and disables worker transmuxer on VIDAA to prevent OOM/buffer freezes.
 {
   const hlsConfig = PlayerController.buildHlsConfig({});
-  assert.equal(hlsConfig.maxBufferLength, 25);
-  assert.equal(hlsConfig.maxMaxBufferLength, 30);
-  assert.equal(hlsConfig.maxBufferSize, 30 * 1000 * 1000);
+  assert.equal(hlsConfig.enableWorker, false);
+  assert.equal(hlsConfig.backBufferLength, 0);
+  assert.equal(hlsConfig.maxBufferLength, 10);
+  assert.equal(hlsConfig.maxMaxBufferLength, 15);
+  assert.equal(hlsConfig.maxBufferSize, 12 * 1000 * 1000);
 }
 
 // 6. PlayerScreen.restartVidaaFrozenPlayback restarts 3 times within 2 min, then fails over on 4th stall.

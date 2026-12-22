@@ -274,6 +274,7 @@ export function createPlayerScreenMethods34() {
           this.skipIntroSuppressedUntil = 0;
           this.stopSkipIntroCountdownAnimation?.();
           this.chapterSkipIntervalsLoaded = false;
+          this.chapterSkipIntervalsAttempts = 0;
           this.chapterSkipIntervalsRetryAt = 0;
           this.chapterProbeTimeouts = 0;
           this.playerChapters = [];
@@ -347,7 +348,7 @@ export function createPlayerScreenMethods34() {
         this.startTrackDiscoveryWindow({
           durationMs: prioritizeWebOsRemoteMkvPlayback ? WEBOS_REMOTE_MKV_AUDIO_GATE_MAX_WAIT_MS : 7000
         });
-        if (this.currentEngineFsStream || prioritizeWebOsRemoteMkvPlayback) {
+        if (this.currentEngineFsStream || prioritizeWebOsRemoteMkvPlayback || Environment.isVidaa()) {
           this.initialEmbeddedTrackBootstrapPromise = null;
         } else {
           const embeddedSubtitleWarmupPromise = this.loadEmbeddedSubtitleTracks();
@@ -380,6 +381,9 @@ export function createPlayerScreenMethods34() {
             mountToken,
             sourceCandidate
           });
+          if (Environment.isVidaa() && !this.currentEngineFsStream) {
+            void this.loadEmbeddedSubtitleTracks();
+          }
           void playbackPromise.then(
             () => {
               // The startup watchdog was armed before the route was known; a

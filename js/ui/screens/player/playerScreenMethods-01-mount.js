@@ -218,11 +218,36 @@ export function createPlayerScreenMethods01() {
         this.bindMediaSessionHandlers();
         this.applyAudioAmplification();
         this.applySubtitlePresentationSettings();
-        void this.fetchParentalGuide();
-        void this.fetchSkipIntervals();
-        void this.hydratePauseOverlayMeta();
-        void loadPlayerShuffleWatched(this, mountToken);
-        void this.loadPostPlayEpisodeMetadata(mountToken);
+        if (Environment.isVidaa()) {
+          let deferredMetadataStarted = false;
+          const runDeferredVidaaStartupMetadata = () => {
+            if (deferredMetadataStarted) {
+              return;
+            }
+            deferredMetadataStarted = true;
+            if (this.vidaaDeferredStartupMetadataTimer != null) {
+              clearTimeout(this.vidaaDeferredStartupMetadataTimer);
+              this.vidaaDeferredStartupMetadataTimer = null;
+            }
+            this.vidaaDeferredStartupMetadata = null;
+            if (!this.isActiveMountToken(mountToken)) {
+              return;
+            }
+            void this.fetchParentalGuide();
+            void this.fetchSkipIntervals();
+            void this.hydratePauseOverlayMeta();
+            void loadPlayerShuffleWatched(this, mountToken);
+            void this.loadPostPlayEpisodeMetadata(mountToken);
+          };
+          this.vidaaDeferredStartupMetadata = runDeferredVidaaStartupMetadata;
+          this.vidaaDeferredStartupMetadataTimer = setTimeout(runDeferredVidaaStartupMetadata, 6000);
+        } else {
+          void this.fetchParentalGuide();
+          void this.fetchSkipIntervals();
+          void this.hydratePauseOverlayMeta();
+          void loadPlayerShuffleWatched(this, mountToken);
+          void this.loadPostPlayEpisodeMetadata(mountToken);
+        }
       }
       this.renderEpisodePanel();
       this.applyAspectMode({ showToast: false });

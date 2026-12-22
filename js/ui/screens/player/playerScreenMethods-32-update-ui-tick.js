@@ -99,6 +99,10 @@ export function createPlayerScreenMethods32() {
         Number(this.getPlaybackDurationSeconds() || 0) > 0 &&
         Date.now() >= Number(this.chapterSkipIntervalsRetryAt || 0)
       ) {
+        this.chapterSkipIntervalsAttempts = Number(this.chapterSkipIntervalsAttempts || 0) + 1;
+        if (this.chapterSkipIntervalsAttempts >= 3) {
+          this.chapterSkipIntervalsLoaded = true;
+        }
         this.chapterSkipIntervalsRetryAt = Date.now() + 5000;
         void this.refreshChapterSkipIntervals?.();
       }

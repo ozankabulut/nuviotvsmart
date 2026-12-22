@@ -39,6 +39,17 @@ export function isVidaaEdgeProxyConfigured() {
   return Boolean(baseUrl && token);
 }
 
+export function isVidaaEdgeProxyUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
+  const value = String(rawUrl || "").trim();
+  const base = String(proxyBaseUrl || "").trim();
+  if (!value || !base) return false;
+  try {
+    return new URL(value).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
 export function isProxyableHttpUrl(rawUrl, proxyBaseUrl = getVidaaEdgeProxyConfig().baseUrl) {
   const value = String(rawUrl || "").trim();
   if (!value) return false;
@@ -114,10 +125,10 @@ export async function resolveVidaaEdgePlayback(
   // only (segments stay direct on CDN; zero video bytes pass through Worker).
   if (restrictedHeaders && isKnownHlsEndpoint(rawUrl, sourceType)) {
     return {
-      url: buildVidaaEdgeUrl("/hls", rawUrl, requestHeaders),
+      url: buildVidaaEdgeUrl("/hls/index.m3u8", rawUrl, requestHeaders),
       resolvedUrl: rawUrl,
       sourceType: "application/vnd.apple.mpegurl",
-      preferEngine: "hls.js",
+      preferEngine: "native-hls",
       mode: "hls-manifest",
       redirected: false
     };
@@ -153,11 +164,21 @@ export async function resolveVidaaEdgePlayback(
     const redirected = Boolean(data?.redirected) && finalUrl !== rawUrl;
 
     if (isHls) {
+      if (!restrictedHeaders && data?.corsOk === true) {
+        return {
+          url: finalUrl,
+          resolvedUrl: finalUrl,
+          sourceType: "application/vnd.apple.mpegurl",
+          preferEngine: "hls.js",
+          mode: redirected ? "redirect-resolved" : "direct",
+          redirected
+        };
+      }
       return {
-        url: buildVidaaEdgeUrl("/hls", finalUrl, requestHeaders),
+        url: buildVidaaEdgeUrl("/hls/index.m3u8", finalUrl, requestHeaders),
         resolvedUrl: finalUrl,
         sourceType: "application/vnd.apple.mpegurl",
-        preferEngine: "hls.js",
+        preferEngine: restrictedHeaders ? "native-hls" : "hls.js",
         mode: "hls-manifest",
         redirected
       };

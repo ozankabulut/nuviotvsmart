@@ -2,8 +2,6 @@ import { getVidaaBufferGapTarget } from "./vidaaBufferGap.js";
 
 export const VIDAA_FREEZE_GAP_STALL_MS = 4000;
 export const VIDAA_FREEZE_GAP_COOLDOWN_MS = 15000;
-export const VIDAA_FREEZE_NUDGE_MS = 12000;
-export const VIDAA_FREEZE_NUDGE_COOLDOWN_MS = 30000;
 export const VIDAA_FREEZE_RESTART_MS = 26000;
 export const VIDAA_FREEZE_MIN_PROGRESS_SECONDS = 0.05;
 
@@ -11,8 +9,7 @@ export function createVidaaFreezeWatchdogState() {
   return {
     lastCurrentSeconds: null,
     lastProgressAtMs: 0,
-    lastGapRecoveryAtMs: 0,
-    lastNudgeAtMs: 0
+    lastGapRecoveryAtMs: 0
   };
 }
 
@@ -31,8 +28,6 @@ export function evaluateVidaaFreezeWatchdog(state, sample = {}) {
     bufferedRanges = [],
     gapStallMs = VIDAA_FREEZE_GAP_STALL_MS,
     gapCooldownMs = VIDAA_FREEZE_GAP_COOLDOWN_MS,
-    nudgeStallMs = VIDAA_FREEZE_NUDGE_MS,
-    nudgeCooldownMs = VIDAA_FREEZE_NUDGE_COOLDOWN_MS,
     freezeThresholdMs = VIDAA_FREEZE_RESTART_MS,
     minProgressSeconds = VIDAA_FREEZE_MIN_PROGRESS_SECONDS
   } = sample;
@@ -74,15 +69,6 @@ export function evaluateVidaaFreezeWatchdog(state, sample = {}) {
       state.lastGapRecoveryAtMs = now;
       return { action: "seek_gap", targetTime: gapTarget, stalledMs };
     }
-  }
-
-  if (
-    stalledMs >= nudgeStallMs &&
-    stalledMs < freezeThresholdMs &&
-    (!state.lastNudgeAtMs || now - state.lastNudgeAtMs >= nudgeCooldownMs)
-  ) {
-    state.lastNudgeAtMs = now;
-    return { action: "nudge_range", targetTime: currentSeconds + 0.05, stalledMs };
   }
 
   if (stalledMs >= freezeThresholdMs) {

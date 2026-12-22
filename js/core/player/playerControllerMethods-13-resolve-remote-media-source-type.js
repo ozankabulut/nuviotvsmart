@@ -58,13 +58,13 @@ export function createPlayerControllerMethods13() {
       const clearKeyLoader = this.currentClearKeys && Hls ? createClearKeyPlaylistLoader(Hls) : null;
       return {
         autoStartLoad: false,
-        enableWorker: !isWebOs,
+        enableWorker: !isWebOs && !isVidaa,
         lowLatencyMode: false,
         initialLiveManifestSize: isWebOs && isLivePlayback ? WEBOS_LIVE_INITIAL_MANIFEST_SIZE : 1,
-        backBufferLength: HLS_BACK_BUFFER_SECONDS,
-        maxBufferLength: isVidaa ? 25 : HLS_MAX_BUFFER_SECONDS,
-        maxMaxBufferLength: isVidaa ? 30 : HLS_MAX_BUFFER_SECONDS,
-        ...(isVidaa ? { maxBufferSize: 30 * 1000 * 1000 } : {}),
+        backBufferLength: isVidaa ? 0 : HLS_BACK_BUFFER_SECONDS,
+        maxBufferLength: isVidaa ? 10 : HLS_MAX_BUFFER_SECONDS,
+        maxMaxBufferLength: isVidaa ? 15 : HLS_MAX_BUFFER_SECONDS,
+        ...(isVidaa ? { maxBufferSize: 12 * 1000 * 1000 } : {}),
         maxBufferHole: 0.5,
         startFragPrefetch: false,
         // Android PlayerLoadErrorHandlingPolicy (DefaultLoadErrorHandlingPolicy(6)) keeps
@@ -375,13 +375,14 @@ export function createPlayerControllerMethods13() {
           return false;
         }
         const isWebOs = Platform.isWebOS();
+        const isConstrainedTv = isWebOs || Boolean(Platform.isVidaa?.());
         player.updateSettings?.({
           streaming: {
             buffer: {
-              fastSwitchEnabled: !isWebOs,
-              bufferToKeep: isWebOs ? 8 : 20,
-              bufferPruningInterval: isWebOs ? 10 : 20,
-              bufferTimeDefault: isWebOs ? 8 : 12
+              fastSwitchEnabled: !isConstrainedTv,
+              bufferToKeep: isConstrainedTv ? 8 : 20,
+              bufferPruningInterval: isConstrainedTv ? 10 : 20,
+              bufferTimeDefault: isConstrainedTv ? 8 : 12
             },
             scheduling: {
               scheduleWhilePaused: false

@@ -4,6 +4,7 @@ import {
   buildCorsHeaders,
   decodeBase64UrlHeaders,
   fetchFollowingSafeRedirects,
+  hasCleanCorsHeader,
   isAllowedOrigin,
   isLikelyHlsUrlOrType,
   rewriteHlsPlaylist,
@@ -128,6 +129,10 @@ export default {
         );
         const status = response.status;
         const contentType = response.headers.get("content-type") || "";
+        const corsOk = hasCleanCorsHeader(
+          response.headers.get("access-control-allow-origin") || "",
+          origin
+        );
         let isHls = isLikelyHlsUrlOrType(finalUrl, contentType);
         if (
           !isHls &&
@@ -170,6 +175,7 @@ export default {
             contentType,
             isHls,
             directOk,
+            corsOk,
             redirected
           }),
           {
@@ -183,7 +189,7 @@ export default {
         );
       }
 
-      if (reqUrl.pathname === "/hls") {
+      if (reqUrl.pathname === "/hls" || reqUrl.pathname === "/hls/index.m3u8") {
         const { response, finalUrl } = await fetchFollowingSafeRedirects(
           targetUrl,
           forwardedHeaders
